@@ -37,10 +37,10 @@ async function findService(key, candidates, probeParams, keyField) {
       const r = await seoulGet(key, svc, 1, 5, ...probeParams);
       const rows = records(r.xml, keyField);
       const ok = rows.length > 0 || r.code === 'INFO-000' || r.code === 'INFO-200';
-      console.log(`  - ${svc}: ${ok ? '✅' : '✗'} ${r.code ?? ''} ${r.msg ?? ''}`);
+      console.log(`  - ${svc}: ${ok ? 'OK' : 'X'} ${r.code ?? ''} ${r.msg ?? ''}`);
       if (ok) return svc;
     } catch (e) {
-      console.log(`  - ${svc}: ✗ ${e.message.slice(0, 80)}`);
+      console.log(`  - ${svc}: X ${e.message.slice(0, 80)}`);
     }
   }
   return null;
@@ -110,7 +110,7 @@ async function findService(key, candidates, probeParams, keyField) {
     out.roads.push({ name: road.name, code: road.code, rank: '102', directions });
   }
   fs.writeFileSync(config.seoul.linksFile, JSON.stringify(out, null, 2));
-  console.log(`\n✅ ${config.seoul.linksFile} 생성 완료 (도로 ${out.roads.length}개, 링크 ${total}개)`);
+  console.log(`\n완료: ${config.seoul.linksFile} 생성 완료 (도로 ${out.roads.length}개, 링크 ${total}개)`);
   console.log(`   서울 실시간 API 를 수집 1회당 약 ${total}번 호출합니다. 너무 많으면 SEOUL_ROAD_NAMES 로 도로를 줄이세요.`);
   console.log('   서버를 다시 시작하면 서울 수집이 켜집니다.');
 })();

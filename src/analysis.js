@@ -111,7 +111,7 @@ function forecast(roadId, dir, nowTs, curSpd, maxSpd) {
       const k = Math.exp(-h / 60 * Math.LN2);
       steps.push({ ts: nowTs + h * 60, avg_spd: clamp(u.spd * (1 + (ratio - 1) * k)) });
     }
-    return { method: 'pattern', label: `평소 패턴(${p.days[dayType(nowTs)]}일치) + 지금의 차이를 1시간마다 절반씩 줄여 반영`, steps };
+    return { method: 'pattern', label: `평소 패턴(${p.days[dayType(nowTs)]}일) + 현재 편차 보정(1시간 반감)`, steps };
   }
   const recent = db.prepare('SELECT ts, avg_spd FROM road_obs WHERE road_id = ? AND dir = ? AND ts > ? ORDER BY ts')
     .all(roadId, dir, nowTs - 45 * 60);
@@ -126,7 +126,7 @@ function forecast(roadId, dir, nowTs, curSpd, maxSpd) {
     const damp = 30 * (1 - Math.exp(-h / 30)); // 추세는 약 30분만큼만 반영
     steps.push({ ts: nowTs + h * 60, avg_spd: clamp(curSpd + slope * damp) });
   }
-  return { method: 'trend', label: '최근 추세 연장 (평소 패턴은 같은 요일 자료가 2일치 쌓이면 사용)', steps };
+  return { method: 'trend', label: '최근 45분 추세 연장 (평소 패턴 자료 2일 미만)', steps };
 }
 
 // ── 막히는 구간 묶기 ───────────────────────────────────
@@ -303,11 +303,11 @@ function roadDetail(roadId) {
       const gain = options[0].travel_min - cand.travel_min;
       const best = gain >= (ordered ? 3 : 1) && gain / options[0].travel_min >= 0.05 ? cand : options[0];
       advice = {
-        basis: ordered ? `${labels[dir]} 전 구간 (${round(dist)} km)` : '이 도로 10km를 달릴 때',
+        basis: ordered ? `${labels[dir]} 전 구간 ${round(dist)}km` : '10km 주행',
         options: options.map((o) => ({ label: o.label, ts: o.ts, travel_min: round(o.travel_min, 0), avg_spd: round(o.avg_spd, 0), best: o === best })),
         message: best.label === '지금'
-          ? '지금 출발하는 게 가장 빨라요.'
-          : `${best.label} 출발하면 지금보다 약 ${Math.round(gain)}분 빨라질 것으로 예상돼요.`,
+          ? '현재 출발이 가장 빠름'
+          : `${best.label} 출발 시 약 ${Math.round(gain)}분 단축 예상`,
       };
     }
 

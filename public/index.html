@@ -6,9 +6,7 @@
   <title>수도권 고속도로 정체 분석</title>
   <meta name="description" content="서울·경기 고속도로와 도시고속도로의 지금 정체 상황, 평소와의 차이, 3시간 예측">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="preconnect" href="https://cdn.jsdelivr.net">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="/style.css?v=5">
+  <link rel="stylesheet" href="/style.css?v=6">
 </head>
 <body>
   <header class="masthead">
@@ -16,13 +14,13 @@
       <a class="brand" href="/">수도권 고속도로 정체 분석</a>
       <div class="meta">
         <span id="modeBadge" class="demo" hidden>데모 데이터</span>
-        <span id="updated">불러오는 중</span>
+        <span id="updated">불러오는 중…</span>
         <button id="refresh" class="btn" type="button">새로고침</button>
       </div>
     </div>
     <div class="search" role="search">
       <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="roadQ" type="search" placeholder="도로나 IC·JC 이름 검색 (경부, 판교JC)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
+      <input id="roadQ" type="search" placeholder="도로명, IC·JC 검색 (예: 경부, 판교JC)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
       <div id="searchResults" class="search-results" hidden></div>
     </div>
   </header>
@@ -33,7 +31,7 @@
     <div class="layout">
       <aside class="roads" aria-label="도로 목록">
         <div class="roads-head">
-          <h2>막힌 순서</h2>
+          <h2>도로별 혼잡 순위</h2>
           <div class="seg" role="tablist" aria-label="도로 종류">
             <button type="button" class="on" data-rank="all">전체</button>
             <button type="button" data-rank="101">고속도로</button>
@@ -45,13 +43,13 @@
       </aside>
 
       <section class="detail" id="detail" aria-live="polite">
-        <p class="empty">왼쪽 목록에서 도로를 고르세요.</p>
+        <p class="empty">도로를 선택하세요.</p>
       </section>
     </div>
 
     <section class="hot">
-      <h2>지금 막히는 구간</h2>
-      <p class="hint">이어진 지체·정체 구간을 하나로 묶었어요. 길고 심한 곳이 위에 있어요. 행을 누르면 그 도로로 이동해요.</p>
+      <h2>주요 정체 구간</h2>
+      <p class="hint">연속된 지체·정체 링크를 묶은 구간, 길이와 심각도 순 (행 선택 시 해당 도로로 이동)</p>
       <div class="table-wrap">
         <table class="table" id="hotspots">
           <thead><tr><th>상태</th><th>도로</th><th>구간</th><th class="num">길이</th><th class="num">평균 속도</th></tr></thead>
@@ -62,12 +60,12 @@
   </main>
 
   <footer class="foot">
-    <p>데이터는 <span id="sources">경기도교통정보센터와 서울시 TOPIS 오픈 API</span>에서 5분마다 받아요.</p>
-    <p>원활·지체·정체 기준은 고속도로 70·40km/h, 도시고속도로 60·30km/h예요. 경기도 자료는 기관이 준 혼잡 등급을 그대로 써요. IC 안쪽 연결로는 계산에서 뺐어요.</p>
-    <p>예측은 같은 요일유형(평일, 토, 일)의 15분 단위 평소 속도에, 지금 평소보다 얼마나 느린지를 더해 계산해요. 그 차이는 1시간마다 절반씩 줄어든다고 봐요.</p>
+    <p>자료: <span id="sources">경기도교통정보센터, 서울시 TOPIS 오픈 API</span> (5분 간격 수집)</p>
+    <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만. 경기도 자료는 제공 혼잡등급 사용, IC 내부 연결로 제외.</p>
+    <p>예측: 요일유형(평일·토·일)별 15분 단위 평균 속도에 현재 편차를 더하고, 편차는 1시간마다 절반으로 감소한다고 가정.</p>
   </footer>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

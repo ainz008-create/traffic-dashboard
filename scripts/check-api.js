@@ -23,7 +23,7 @@ async function tryCall(name, url, keyField) {
     if (rows[0]) console.log('  ', rows[0]);
     return rows;
   } catch (e) {
-    console.log(`  ❌ 실패: ${e.message}`);
+    console.log(`  실패: ${e.message}`);
     return [];
   }
 }
