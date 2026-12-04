@@ -1,0 +1,18 @@
+{
+  "name": "sudogwon-traffic",
+  "version": "1.0.0",
+  "description": "서울·경기 주요 고속도로 실시간 정체 분석 웹서비스 (지능사물인터넷 기말프로젝트)",
+  "main": "src/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "demo": "node --no-warnings scripts/seed-demo.js && node --no-warnings src/server.js --demo",
+    "seed-demo": "node --no-warnings scripts/seed-demo.js",
+    "collect-once": "node --no-warnings scripts/collect-once.js",
+    "check-api": "node --no-warnings scripts/check-api.js",
+    "seoul-links": "node --no-warnings scripts/seoul-links.js"
+  }
+}

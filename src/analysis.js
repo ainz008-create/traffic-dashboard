@@ -1,0 +1,393 @@
+// 분석·예측 모듈
+//  - overview  : 도로별 현재 상황, 정체 지수 순위, 평소 대비 비교, 정체 구간(핫스팟)
+//  - roadDetail: 구간 상태, 정체 구간, 24시간 평균속도 추이, 평소 패턴, 3시간 예측, 출발 시각 추천
+//  - search    : 도로명·IC·JC 검색
+//
+// 두 종류의 도로 자료
+//  - "순서 있는" 자료(데모·서울): 방향별로 링크 순서가 있어 구간 띠를 그린다
+//  - "순서 없는" 자료(경기도): API 의 방향·순서 필드가 비어 있어서, 링크의 시작/종료 노드 ID 로
+//    막히는 링크끼리 이어 "OO → OO 구간"을 만들고, 도로 전체는 상태 구성(원활/지체/정체 km)으로 보여준다
+const { db } = require('./db');
+const { ruleFor, GRADE_LABEL, cleanName, isRampLink, isOrderedSource } = require('./rules');
+const config = require('./config');
+
+const KST = 9 * 3600;
+const BIN = 15 * 60; // 평소 패턴은 15분 단위
+const MIN_SECTION_KM = 0.5; // 이보다 짧은 막힘 구간은 목록에서 생략
+// 막힘 구간 순위: 정체 1km = 지체 2km 로 보고 길이와 심각도를 함께 반영
+const impact = (s) => s.km * (s.grade === 3 ? 1 : 0.5);
+const kstDate = (ts) => new Date((ts + KST) * 1000);
+const dayType = (ts) => { const d = kstDate(ts).getUTCDay(); return d === 0 ? 'sun' : d === 6 ? 'sat' : 'wd'; };
+const binOf = (ts) => Math.floor(((ts + KST) % 86400) / BIN);
+const kstDayStart = (ts) => ts - ((ts + KST) % 86400);
+const round = (v, d = 1) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
+const nowSec = () => Math.floor(Date.now() / 1000);
+const UNNAMED = '이름 없는 지점';
+
+// ── 기본 조회 ─────────────────────────────────────────
+function roadsMeta() {
+  return db.prepare('SELECT road_id, source, name, rank FROM roads').all();
+}
+
+function groupBy(arr, fn) {
+  const m = new Map();
+  for (const x of arr) { const k = fn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+  return m;
+}
+
+function latestTsFor(roadId) {
+  return db.prepare('SELECT MAX(ts) AS ts FROM road_obs WHERE road_id = ?').get(roadId)?.ts ?? null;
+}
+
+// 최근 24시간 안에 속도가 들어온 링크 + 해당 시각 관측값. 이름 정리, IC 연결로 제외
+function linkStates(roadId, ts, source) {
+  const rows = db.prepare(`SELECT l.link_id, l.dir, l.seq, l.start_name, l.end_name, l.start_node, l.end_node, l.length_m,
+      o.spd, o.vol, o.grade
+    FROM links l LEFT JOIN obs o ON o.link_key = l.link_key AND o.ts = ?
+    WHERE l.road_id = ?
+      AND EXISTS (SELECT 1 FROM obs x WHERE x.link_key = l.link_key AND x.ts > ? AND x.spd > 0)
+    ORDER BY l.dir, l.seq`).all(ts, roadId, ts - 86400);
+  return rows
+    .filter((l) => isOrderedSource(source) || !isRampLink(l))
+    .map((l) => ({ ...l, start_name: cleanName(l.start_name), end_name: cleanName(l.end_name), grade: l.grade ?? 0 }));
+}
+
+// 방향 이름: 순서 있는 자료는 "첫 지점 → 마지막 지점", 순서 없는 자료는 "전체 구간"
+function dirLabels(states, ordered) {
+  const out = {};
+  for (const [dir, ls] of groupBy(states, (l) => l.dir)) {
+    if (!ordered) { out[dir] = '전체 구간'; continue; }
+    const s = ls.find((l) => l.start_name)?.start_name, e = [...ls].reverse().find((l) => l.end_name)?.end_name;
+    out[dir] = s && e ? `${s} → ${e}` : `방향 ${dir}`;
+  }
+  return out;
+}
+
+const rankLabel = (rule, source) => rule.name + (source === 'seoul' ? ' · 서울시 자료' : '');
+
+// ── 평소 패턴 (같은 요일유형, 15분 구간별 평균) ─────────────
+const profileCache = new Map();
+function profile(roadId, dir, refTs) {
+  const today = kstDayStart(refTs);
+  const ck = `${roadId}|${dir}|${today}`;
+  const hit = profileCache.get(ck);
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.p;
+
+  const rows = db.prepare(`SELECT ts, travel_min, avg_spd, cong_km FROM road_obs
+    WHERE road_id = ? AND dir = ? AND ts >= ? AND ts < ?`).all(roadId, dir, today - 28 * 86400, today);
+  const bins = { wd: [], sat: [], sun: [] };
+  const days = new Set();
+  for (const r of rows) {
+    const t = dayType(r.ts), b = binOf(r.ts);
+    const slot = (bins[t][b] ||= { n: 0, travel: 0, spd: 0, cong: 0 });
+    slot.n++; slot.travel += r.travel_min; slot.spd += r.avg_spd; slot.cong += r.cong_km;
+    days.add(`${t}:${kstDayStart(r.ts)}`);
+  }
+  const p = { bins, days: { wd: 0, sat: 0, sun: 0 } };
+  for (const k of days) p.days[k.split(':')[0]]++;
+  profileCache.set(ck, { at: Date.now(), p });
+  return p;
+}
+
+function usualAt(p, ts) {
+  const s = p.bins[dayType(ts)][binOf(ts)];
+  return s && s.n > 0 ? { travel: s.travel / s.n, spd: s.spd / s.n, cong: s.cong / s.n, n: s.n } : null;
+}
+
+// ── 예측 (평균 속도) ───────────────────────────────────
+// 평소 패턴 × 현재 이상치(평소보다 얼마나 느린지/빠른지)를 1시간 반감 지수로 서서히 평소 쪽으로 복귀.
+// 같은 요일유형 자료가 2일치 미만이면 최근 45분 추세를 감쇠시켜 연장.
+function forecast(roadId, dir, nowTs, curSpd, maxSpd) {
+  const p = profile(roadId, dir, nowTs);
+  const base = usualAt(p, nowTs);
+  const steps = [];
+  const horizon = 180, step = 15;
+  const clamp = (v) => Math.min(maxSpd, Math.max(5, v));
+  if (base && p.days[dayType(nowTs)] >= 2) {
+    const ratio = curSpd / base.spd;
+    for (let h = step; h <= horizon; h += step) {
+      const u = usualAt(p, nowTs + h * 60);
+      if (!u) continue;
+      const k = Math.exp(-h / 60 * Math.LN2);
+      steps.push({ ts: nowTs + h * 60, avg_spd: clamp(u.spd * (1 + (ratio - 1) * k)) });
+    }
+    return { method: 'pattern', label: `평소 패턴(${p.days[dayType(nowTs)]}일치) + 지금의 차이를 1시간마다 절반씩 줄여 반영`, steps };
+  }
+  const recent = db.prepare('SELECT ts, avg_spd FROM road_obs WHERE road_id = ? AND dir = ? AND ts > ? ORDER BY ts')
+    .all(roadId, dir, nowTs - 45 * 60);
+  let slope = 0; // 분당 변화량
+  if (recent.length >= 3) {
+    const n = recent.length, mx = recent.reduce((a, r) => a + r.ts, 0) / n, my = recent.reduce((a, r) => a + r.avg_spd, 0) / n;
+    const sxy = recent.reduce((a, r) => a + (r.ts - mx) * (r.avg_spd - my), 0);
+    const sxx = recent.reduce((a, r) => a + (r.ts - mx) ** 2, 0);
+    slope = sxx > 0 ? (sxy / sxx) * 60 : 0;
+  }
+  for (let h = step; h <= horizon; h += step) {
+    const damp = 30 * (1 - Math.exp(-h / 30)); // 추세는 약 30분만큼만 반영
+    steps.push({ ts: nowTs + h * 60, avg_spd: clamp(curSpd + slope * damp) });
+  }
+  return { method: 'trend', label: '최근 추세 연장 (평소 패턴은 같은 요일 자료가 2일치 쌓이면 사용)', steps };
+}
+
+// ── 막히는 구간 묶기 ───────────────────────────────────
+function finishSection(chain) {
+  let km = 0, travel = 0, jam = 0;
+  for (const l of chain) {
+    const k = (l.length_m || 0) / 1000;
+    km += k;
+    if (l.spd > 0) travel += (k / l.spd) * 60;
+    if (l.grade === 3) jam += k;
+  }
+  // 이름 없는 노드는 가까운 쪽 이름으로 대신
+  const from = chain[0].start_name || chain[0].end_name || chain.find((l) => l.start_name)?.start_name || UNNAMED;
+  const last = chain[chain.length - 1];
+  const to = last.end_name || last.start_name || [...chain].reverse().find((l) => l.end_name)?.end_name || UNNAMED;
+  const g = jam >= km / 2 ? 3 : 2;
+  return { from, to, km: round(km), avg_spd: travel > 0 ? round(km / (travel / 60), 0) : null, grade: g, grade_label: GRADE_LABEL[g], links: chain.length };
+}
+
+// 순서 있는 자료: 같은 방향의 연속된 지체·정체 링크
+function sectionsOrdered(links) {
+  const out = [];
+  let cur = [];
+  for (const l of links) {
+    if (l.grade >= 2) cur.push(l);
+    else if (cur.length) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out.map(finishSection);
+}
+
+// 순서 없는 자료: 지체·정체 링크를 노드 ID 로 잇는다 (A의 종료노드 = B의 시작노드)
+function sectionsByNodes(links) {
+  // 노드 ID 가 아직 없는 예전 자료는 지점 이름으로 대신 잇는다
+  const sk = (l) => l.start_node || (l.start_name && `n:${l.start_name}`);
+  const ek = (l) => l.end_node || (l.end_name && `n:${l.end_name}`);
+  const cong = links.filter((l) => l.grade >= 2 && l.length_m > 0 && sk(l) && ek(l));
+  const byStart = groupBy(cong, sk);
+  const hasIncoming = (l) => cong.some((p) => p !== l && ek(p) === sk(l) && sk(p) !== ek(l));
+  const used = new Set();
+  const chains = [];
+  const walk = (head) => {
+    const chain = [];
+    let cur = head;
+    while (cur && !used.has(cur)) {
+      used.add(cur); chain.push(cur);
+      const prev = cur;
+      cur = (byStart.get(ek(cur)) || [])
+        .filter((n) => !used.has(n) && ek(n) !== sk(prev)) // 되돌아가는 링크 제외
+        .sort((a, b) => b.length_m - a.length_m)[0];
+    }
+    if (chain.length) chains.push(chain);
+  };
+  cong.filter((l) => !hasIncoming(l)).forEach(walk);
+  cong.forEach((l) => { if (!used.has(l)) walk(l); });
+  return chains.map(finishSection);
+}
+
+function sectionsFor(links, ordered) {
+  const secs = ordered ? sectionsOrdered(links) : sectionsByNodes(links);
+  return secs.filter((s) => s.km >= MIN_SECTION_KM).sort((a, b) => impact(b) - impact(a));
+}
+
+// 링크 목록 → 길이 기준 상태 구성
+function composition(links) {
+  const c = { good: 0, slow: 0, jam: 0, none: 0 };
+  for (const l of links) {
+    const km = (l.length_m || 0) / 1000;
+    if (l.grade === 3) c.jam += km; else if (l.grade === 2) c.slow += km; else if (l.grade === 1) c.good += km; else c.none += km;
+  }
+  for (const k in c) c[k] = round(c[k]);
+  return c;
+}
+
+// ── 개요 ──────────────────────────────────────────────
+let overviewCache = null;
+function overview() {
+  if (overviewCache && Date.now() - overviewCache.at < 30000) return overviewCache.data;
+  const now = nowSec();
+  const roads = [];
+  const hotspots = [];
+  let totCong = 0, totSlow = 0, totKm = 0, totTravel = 0, totDelay = 0, usualCong = 0, usualN = 0;
+  let latest = null;
+
+  for (const r of roadsMeta()) {
+    const ts = latestTsFor(r.road_id);
+    if (!ts || now - ts > 3 * 3600) continue; // 3시간 넘게 갱신 없으면 제외
+    latest = Math.max(latest ?? 0, ts);
+    const ordered = isOrderedSource(r.source);
+    const rows = db.prepare('SELECT * FROM road_obs WHERE road_id = ? AND ts = ?').all(r.road_id, ts);
+    const states = linkStates(r.road_id, ts, r.source);
+    const labels = dirLabels(states, ordered);
+    const rule = ruleFor(r.rank);
+
+    const dirs = rows.map((o) => {
+      const p = profile(r.road_id, o.dir, ts);
+      const u = usualAt(p, ts);
+      if (u) { usualCong += u.cong; usualN++; }
+      const secs = sectionsFor(states.filter((s) => s.dir === o.dir), ordered);
+      secs.forEach((s) => hotspots.push({ road_id: r.road_id, road: r.name, dir: o.dir, dir_label: ordered ? labels[o.dir] : null, ...s }));
+      return {
+        dir: o.dir, label: labels[o.dir] || o.dir,
+        avg_spd: round(o.avg_spd, 0), cong_km: round(o.cong_km), slow_km: round(o.slow_km), total_km: round(o.total_km),
+        delay_min: round(o.delay_min, 0),
+        index: round(((o.cong_km + 0.5 * o.slow_km) / o.total_km) * 100, 0), // 정체 지수(0~100)
+        usual_spd: u ? round(u.spd, 0) : null,
+      };
+    });
+    if (!dirs.length) continue;
+    rows.forEach((o) => { totCong += o.cong_km; totSlow += o.slow_km; totKm += o.total_km; totTravel += o.travel_min; totDelay += o.delay_min; });
+    roads.push({
+      road_id: r.road_id, name: r.name, rank: r.rank, rank_label: rankLabel(rule, r.source), source: r.source, ts,
+      index: Math.max(...dirs.map((d) => d.index)), cong_km: round(dirs.reduce((a, d) => a + d.cong_km, 0)),
+      slow_km: round(dirs.reduce((a, d) => a + d.slow_km, 0)), avg_spd: dirs.length === 1 ? dirs[0].avg_spd : null,
+      delay_min: round(dirs.reduce((a, d) => a + d.delay_min, 0), 0), dirs,
+    });
+  }
+  roads.sort((a, b) => b.index - a.index || b.cong_km - a.cong_km);
+  hotspots.sort((a, b) => impact(b) - impact(a));
+
+  const data = {
+    mode: config.mode,
+    updated_ts: latest,
+    kpi: {
+      cong_km: round(totCong), slow_km: round(totSlow), total_km: round(totKm),
+      avg_spd: totTravel > 0 ? round(totKm / (totTravel / 60), 0) : null,
+      delay_min: round(totDelay, 0),
+      usual_cong_km: usualN ? round(usualCong) : null,
+      worst: roads[0] ? { name: roads[0].name, index: roads[0].index } : null,
+      sections: hotspots.filter((h) => h.grade === 3).length,
+    },
+    roads,
+    hotspots: hotspots.slice(0, 15),
+  };
+  overviewCache = { at: Date.now(), data };
+  return data;
+}
+
+// ── 도로 상세 ──────────────────────────────────────────
+function roadDetail(roadId) {
+  const meta = db.prepare('SELECT road_id, source, name, rank FROM roads WHERE road_id = ?').get(roadId);
+  if (!meta) return null;
+  const ts = latestTsFor(roadId);
+  const rule = ruleFor(meta.rank);
+  const ordered = isOrderedSource(meta.source);
+  const states = ts ? linkStates(roadId, ts, meta.source) : [];
+  const labels = dirLabels(states, ordered);
+  const dirs = [];
+
+  for (const [dir, ls] of groupBy(states, (s) => s.dir)) {
+    const cur = db.prepare('SELECT * FROM road_obs WHERE road_id = ? AND dir = ? AND ts = ?').get(roadId, dir, ts);
+    const hist = db.prepare('SELECT ts, avg_spd, travel_min FROM road_obs WHERE road_id = ? AND dir = ? AND ts > ? ORDER BY ts')
+      .all(roadId, dir, ts - 24 * 3600);
+    const p = profile(roadId, dir, ts);
+    const usual = [];
+    for (let t = Math.ceil((ts - 24 * 3600) / BIN) * BIN; t <= ts + 3 * 3600; t += BIN) {
+      const u = usualAt(p, t);
+      if (u) usual.push({ ts: t, avg_spd: round(u.spd, 1), travel_min: round(u.travel) });
+    }
+    const usualNow = usualAt(p, ts);
+
+    let fc = null, advice = null;
+    if (cur) {
+      fc = forecast(roadId, dir, ts, cur.avg_spd, rule.freeFlow * 1.2);
+      // 출발 추천: 순서 있는 자료는 전 구간 통행시간, 순서 없는 자료는 "10km 달리는 데 걸리는 시간"
+      const dist = ordered ? cur.total_km : 10;
+      const minutes = (spd) => (dist / spd) * 60;
+      const options = [{ ts, avg_spd: cur.avg_spd, label: '지금' }]
+        .concat(fc.steps.filter((s) => (s.ts - ts) % 1800 === 0 && s.ts - ts <= 7200)
+          .map((s) => ({ ...s, label: `${(s.ts - ts) / 60}분 뒤` })))
+        .map((o) => ({ ...o, travel_min: minutes(o.avg_spd) }));
+      // 지금보다 3분 이상(그리고 5% 이상) 빨라질 때만 "나중에 출발"을 추천
+      const cand = options.reduce((a, b) => (b.travel_min < a.travel_min ? b : a));
+      const gain = options[0].travel_min - cand.travel_min;
+      const best = gain >= (ordered ? 3 : 1) && gain / options[0].travel_min >= 0.05 ? cand : options[0];
+      advice = {
+        basis: ordered ? `${labels[dir]} 전 구간 (${round(dist)} km)` : '이 도로 10km를 달릴 때',
+        options: options.map((o) => ({ label: o.label, ts: o.ts, travel_min: round(o.travel_min, 0), avg_spd: round(o.avg_spd, 0), best: o === best })),
+        message: best.label === '지금'
+          ? '지금 출발하는 게 가장 빨라요.'
+          : `${best.label} 출발하면 지금보다 약 ${Math.round(gain)}분 빨라질 것으로 예상돼요.`,
+      };
+    }
+
+    // 표: 순서 있는 자료는 도로 순서대로, 순서 없는 자료는 막히는 링크부터
+    const tableLinks = ordered ? ls : [...ls].sort((a, b) => b.grade - a.grade || (a.spd ?? 999) - (b.spd ?? 999));
+    dirs.push({
+      dir, label: labels[dir] || dir, ordered,
+      current: cur ? {
+        avg_spd: round(cur.avg_spd, 0), travel_min: round(cur.travel_min, 0), free_min: round((cur.total_km / rule.freeFlow) * 60, 0),
+        cong_km: round(cur.cong_km), slow_km: round(cur.slow_km), total_km: round(cur.total_km), delay_min: round(cur.delay_min, 0),
+        usual_spd: usualNow ? round(usualNow.spd, 0) : null, links: ls.length,
+      } : null,
+      composition: composition(ls),
+      links: tableLinks.map((l) => ({
+        from: l.start_name || UNNAMED, to: l.end_name || UNNAMED, km: round((l.length_m || 0) / 1000, 2), spd: l.spd, grade: l.grade,
+        grade_label: GRADE_LABEL[l.grade],
+      })),
+      sections: sectionsFor(ls, ordered),
+      history: hist.map((h) => ({ ts: h.ts, avg_spd: round(h.avg_spd, 1) })),
+      usual,
+      forecast: fc ? { method: fc.method, label: fc.label, steps: fc.steps.map((s) => ({ ts: s.ts, avg_spd: round(s.avg_spd, 1) })) } : null,
+      advice,
+    });
+  }
+  return { road_id: roadId, name: meta.name, rank: meta.rank, rank_label: rankLabel(rule, meta.source), source: meta.source, ts, rule, ordered, dirs };
+}
+
+// ── 검색: 도로명 + IC·JC 등 지점 이름 ─────────────────
+// 공백을 무시하고 비교 ("수도권제1순환" = "수도권 제1순환")
+const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+
+function search(q) {
+  const nq = norm(q);
+  if (!nq) return { roads: [], places: [] };
+  const ov = overview();
+  const roads = ov.roads.filter((r) => norm(r.name).includes(nq))
+    .map((r) => ({ road_id: r.road_id, name: r.name, rank_label: r.rank_label, index: r.index, cong_km: r.cong_km, avg_spd: r.avg_spd }));
+
+  // 지점: 도로마다 같은 이름의 지점을 하나로 묶고, 그 지점을 지나는(나가거나 들어오는) 링크 상태를 요약
+  const places = [];
+  for (const r of ov.roads) {
+    const ordered = isOrderedSource(r.source);
+    const states = linkStates(r.road_id, r.ts, r.source);
+    const labels = dirLabels(states, ordered);
+    const byNode = new Map();
+    for (const l of states) {
+      for (const node of [l.start_name, l.end_name]) {
+        if (!node || !norm(node).includes(nq)) continue;
+        const key = ordered ? `${l.dir}|${node}` : node;
+        if (!byNode.has(key)) byNode.set(key, { node, dir: l.dir, links: [] });
+        byNode.get(key).links.push(l);
+      }
+    }
+    for (const g of byNode.values()) {
+      const worst = Math.max(...g.links.map((l) => l.grade));
+      const spds = g.links.filter((l) => l.spd > 0).map((l) => l.spd);
+      places.push({
+        road_id: r.road_id, road: r.name, dir: ordered ? g.dir : null, dir_label: ordered ? labels[g.dir] : null, node: g.node,
+        links: g.links.length, grade: worst, grade_label: GRADE_LABEL[worst],
+        min_spd: spds.length ? Math.min(...spds) : null, max_spd: spds.length ? Math.max(...spds) : null,
+      });
+    }
+  }
+  places.sort((a, b) => (norm(a.node) === nq ? 0 : 1) - (norm(b.node) === nq ? 0 : 1) || a.node.localeCompare(b.node, 'ko') || a.road.localeCompare(b.road, 'ko'));
+  return { roads, places: places.slice(0, 30) };
+}
+
+// 특정 지점을 지나는 링크들 (검색 결과 카드용)
+function placeDetail(roadId, node) {
+  const meta = db.prepare('SELECT road_id, source, name FROM roads WHERE road_id = ?').get(roadId);
+  const ts = latestTsFor(roadId);
+  if (!meta || !ts || !node) return null;
+  const states = linkStates(roadId, ts, meta.source).filter((l) => l.start_name === node || l.end_name === node);
+  return {
+    road: meta.name, node, ts,
+    links: states.map((l) => ({
+      from: l.start_name || UNNAMED, to: l.end_name || UNNAMED, outgoing: l.start_name === node,
+      km: round((l.length_m || 0) / 1000, 2), spd: l.spd, grade: l.grade, grade_label: GRADE_LABEL[l.grade],
+    })).sort((a, b) => Number(b.outgoing) - Number(a.outgoing) || b.grade - a.grade),
+  };
+}
+
+module.exports = { overview, roadDetail, search, placeDetail };

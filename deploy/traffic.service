@@ -1,0 +1,24 @@
+# systemd 서비스 파일 — 서버가 재부팅되거나 프로그램이 죽어도 자동으로 다시 켜짐
+# 설치:
+#   sudo cp deploy/traffic.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now traffic
+# 로그 보기:  journalctl -u traffic -f
+[Unit]
+Description=Sudogwon highway congestion dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic-dashboard
+ExecStart=/usr/bin/node --no-warnings src/server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+# 80번 포트로 바로 열고 싶으면 .env 에 PORT=80 을 넣고 아래 줄을 그대로 둔다
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
