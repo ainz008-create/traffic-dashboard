@@ -8,19 +8,48 @@ const Pattern = (() => {
   const todayIdx = () => (new Date(Date.now() + 9 * 3600e3).getUTCDay() + 6) % 7;
   const dateLabel = (ts) => { const d = new Date((ts + 9 * 3600) * 1000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
 
-  async function mount(el, { road = '', dir = '', title = '' } = {}) {
-    el.innerHTML = '<p class="muted">패턴 불러오는 중…</p>';
+  // 도로·방향 고르기 (도로 현황 탭용)
+  function picker(el, road, dir) {
+    const roads = state.overview?.roads || [];
+    if (!roads.length) return null;
+    const cur = roads.find((r) => r.road_id === road) || roads[0];
+    const dirs = cur.dirs || [];
+    const d = dirs.find((x) => x.dir === dir) ? dir : dirs[0]?.dir || '';
+    const sorted = [...roads].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const html = `<div class="pt-pick">
+      <select class="pt-road" aria-label="도로">${sorted.map((r) => `<option value="${esc(r.road_id)}" ${r.road_id === cur.road_id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+      ${dirs.length > 1 ? `<select class="pt-dir" aria-label="방향">${dirs.map((x) => `<option value="${esc(x.dir)}" ${x.dir === d ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>` : ''}
+    </div>`;
+    return { html, road: cur.road_id, dir: dirs.length > 1 ? d : '', name: cur.name };
+  }
+
+  async function mount(el, { road = '', dir = '', title = '', pick = false } = {}) {
+    let pk = null;
+    if (pick) {
+      pk = picker(el, road, dir);
+      if (!pk) { el.innerHTML = '<p class="muted">도로 목록을 불러오는 중…</p>'; return; }
+      road = pk.road; dir = pk.dir;
+    }
+    el.innerHTML = `${title ? `<h2>${esc(title)}</h2>` : ''}${pk ? pk.html : ''}<p class="muted">패턴 불러오는 중…</p>`;
+    if (pk) {
+      const re = () => mount(el, { road: el.querySelector('.pt-road').value, dir: el.querySelector('.pt-dir')?.value || '', title, pick });
+      el.querySelector('.pt-road').addEventListener('change', () => { el.querySelector('.pt-dir')?.remove(); re(); });
+      el.querySelector('.pt-dir')?.addEventListener('change', re);
+    }
     let d;
     try { d = await getJSON(`/api/pattern?road=${encodeURIComponent(road)}&dir=${encodeURIComponent(dir)}`); }
     catch { el.innerHTML = '<p class="muted">패턴을 불러오지 못함</p>'; return; }
     const st = { d, day: todayIdx() };
+    const keep = pk ? el.querySelector('.pt-pick') : null;
     el.innerHTML = `
       ${title ? `<h2>${esc(title)}</h2>` : ''}
+      <div class="pt-pick-slot"></div>
       <p class="pt-note">최근 4주 요일·시간대별 평균 정체 지수. 자료 ${d.days}일치${d.days < 14 ? ' (요일당 1~2일이라 아직 얕음, 쌓일수록 정확해짐)' : ''}. 요일을 누르면 시간대별 그래프.</p>
       <div class="pt-heat"></div>
       <div class="pt-legend">${[['0', STEPS[0][1]], ['15', STEPS[1][1]], ['30', STEPS[2][1]], ['45', STEPS[3][1]], ['60', STEPS[4][1]], ['60+', STEPS[5][1]]]
         .map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}<span><i class="none"></i>자료 없음</span><span class="muted">정체 지수 (정체 km + 지체 km × 0.5) ÷ 관측 km × 100</span></div>
       <div class="pt-day"></div>`;
+    if (keep) el.querySelector('.pt-pick-slot').replaceWith(keep); else el.querySelector('.pt-pick-slot').remove();
     const draw = () => { heat(el.querySelector('.pt-heat'), st, draw); day(el.querySelector('.pt-day'), st); };
     draw();
   }

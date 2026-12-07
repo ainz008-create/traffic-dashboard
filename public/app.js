@@ -207,7 +207,7 @@ function showTab(name) {
   document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
   document.body.dataset.tab = name;
   if (name === 'insights') window.mapApi?.showInsights?.();
-  if (name === 'roads' && !$('#ptAll').dataset.done) { $('#ptAll').dataset.done = '1'; Pattern.mount($('#ptAll'), { title: '요일·시간대 패턴 (전체 도로)' }); }
+  if (name === 'roads' && !$('#ptAll').dataset.done && state.overview) { $('#ptAll').dataset.done = '1'; Pattern.mount($('#ptAll'), { title: '도로별 요일·시간대 패턴', pick: true }); }
 }
 document.querySelector('.ptabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
