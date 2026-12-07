@@ -435,7 +435,8 @@ body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 .ins-card.on { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy-soft); }
 .ins-card.static { cursor: default; margin-bottom: 8px; }
 .ins-head { display: flex; align-items: center; gap: 8px; }
-.ins-head .shield, .ins-head .citymark { width: 22px; height: 22px; flex: none; }
+.ins-head .shield { width: 22px; height: 22px; flex: none; }
+.ins-head .citymark { width: 30px; height: 20px; font-size: 10px; flex: none; }
 .ins-head .nm { font-weight: 700; flex: 1; }
 .kind { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
 .kind.k-anomaly { background: #db3434; color: #fff; }
@@ -591,4 +592,7 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .top-links h2 { font-size: 15px; margin: 0 0 8px; }
 .top-list .lk-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; }
 .top-road { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
-.top-road .shield, .top-road .citymark { width: 18px; height: 18px; }
+.top-road .shield { width: 18px; height: 18px; }
+.top-road .citymark { width: 28px; height: 18px; font-size: 9.5px; flex: none; }
+.chain .citymark, .lg-head .citymark { width: 30px; height: 20px; font-size: 10px; flex: none; }
+.citymark { white-space: nowrap; line-height: 1; }
