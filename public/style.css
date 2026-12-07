@@ -553,3 +553,36 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .pt-pick select { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); max-width: 100%; }
 .pt-pick .pt-road { flex: 1 1 160px; }
 @media (max-width: 860px) { .pt-pick select { font-size: 16px; } }
+
+.pt-sec { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 13px; color: var(--ink-2); }
+.pt-sec select { flex: 1 1 0; min-width: 0; }
+
+/* 구간 목록 (IC → IC) */
+.lk-block .block-head { display: flex; justify-content: space-between; align-items: baseline; }
+.lk-filter { font-size: 13px; color: var(--ink-2); display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+.lk-hint { font-size: 12.5px; color: var(--ink-3); margin: 2px 0 8px; }
+.lk-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.lk { border-bottom: 1px solid var(--line); position: relative; }
+.lk::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: #9aa3ad; }
+.lk.g1::before { background: #1fa14a; } .lk.g2::before { background: #f0a400; } .lk.g3::before { background: #db3434; }
+.lk-row { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; width: 100%; text-align: left; border: 0; background: none; cursor: pointer;
+  padding: 10px 6px 10px 14px; font: inherit; color: var(--ink); }
+.lk-row:hover { background: var(--panel); }
+.lk.open > .lk-row { background: var(--navy-soft); }
+.lk-name { font-size: 15px; font-weight: 600; line-height: 1.35; min-width: 0; }
+.lk-name .arrow { color: var(--ink-3); margin: 0 5px; font-weight: 400; }
+.lk-spd { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lk-spd b { font-size: 17px; }
+.lk-spd small { font-size: 12px; color: var(--ink-2); margin-left: 2px; }
+.lk-sub { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--ink-2); }
+.lk-sub .st { font-size: 12px; }
+.lk-sub em { font-style: normal; font-weight: 700; }
+.lk-sub em.down { color: #db3434; } .lk-sub em.up { color: #1fa14a; }
+.lk-flag { color: #fff; background: #db3434; border-radius: 3px; padding: 0 6px; font-weight: 700; font-size: 11.5px; }
+.lk-body { padding: 6px 6px 12px 14px; }
+.lk-empty { padding: 12px 0; }
+.ins-more { display: block; margin: 4px 0 0 2px; font-size: 13px; }
+.more-block > summary { cursor: pointer; font-weight: 700; font-size: 14.5px; padding: 4px 0; }
+.more-block { border-top: 1px solid var(--line); padding-top: 10px; }
+.back::before { content: "‹ "; }
+.seg-rect { cursor: pointer; }

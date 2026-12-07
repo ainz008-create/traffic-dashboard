@@ -63,7 +63,15 @@ const server = http.createServer((req, res) => {
     const atRaw = Number(url.searchParams.get('at') || 0);
     const at = atRaw > Date.now() / 1000 - 14 * 86400 && atRaw < Date.now() / 1000 ? Math.floor(atRaw) : null;
     const asOf = (fn) => analysis.withAsOf(at, fn);
-    if (url.pathname === '/api/pattern') return json(req, res, 200, analysis.pattern(url.searchParams.get('road') || '', url.searchParams.get('dir') || ''));
+    if (url.pathname === '/api/pattern') {
+      const q = (k) => url.searchParams.get(k) || '';
+      if (q('from') && q('to')) {
+        const d = analysis.patternSection(q('road'), q('dir'), q('from'), q('to'));
+        return d ? json(req, res, 200, d) : json(req, res, 404, { error: '구간을 찾을 수 없습니다' });
+      }
+      return json(req, res, 200, analysis.pattern(q('road'), q('dir')));
+    }
+    if (url.pathname === '/api/pattern/points') return json(req, res, 200, analysis.patternPoints(url.searchParams.get('road') || '', url.searchParams.get('dir') || ''));
     if (url.pathname === '/api/timeline') return json(req, res, 200, analysis.timeline(Math.min(14 * 24, Number(url.searchParams.get('hours') || 48))));
     if (url.pathname === '/api/overview') return json(req, res, 200, asOf(() => analysis.overview()));
     if (url.pathname === '/api/road') {

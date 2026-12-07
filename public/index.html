@@ -7,7 +7,7 @@
   <title>로드레이더 - 고속도로 이상 정체 탐지</title>
   <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=15">
+  <link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body class="mapapp">
   <header class="masthead">
@@ -34,12 +34,12 @@
       <nav class="ptabs" role="tablist" aria-label="패널">
         <button type="button" role="tab" data-tab="insights" aria-selected="true">이상 정체 <span id="insCount" class="count"></span></button>
         <button type="button" role="tab" data-tab="route" aria-selected="false">길찾기</button>
-        <button type="button" role="tab" data-tab="roads" aria-selected="false">도로 현황</button>
         <button type="button" role="tab" data-tab="events" aria-selected="false">사고·공사 <span id="evCount" class="count"></span></button>
       </nav>
 
       <!-- 이상 정체 -->
       <section class="pane" data-pane="insights">
+        <section class="headline" id="headline" aria-live="polite"></section>
         <p class="ins-lead">평소 같은 요일·시간대와 비교해 <strong>유독 막히는 곳</strong>을 찾고, 원인과 확산·해소 시각을 예측함</p>
         <div id="insSummary" class="ins-summary"></div>
         <div class="seg ins-filter" role="tablist" aria-label="정체 종류">
@@ -74,37 +74,10 @@
         <div id="routeResult" class="route-result" aria-live="polite"></div>
       </section>
 
-      <!-- 도로 현황 -->
-      <section class="pane" data-pane="roads" hidden>
-        <div id="roadsView">
-          <section class="headline" id="headline" aria-live="polite"></section>
-          <section class="pt" id="ptAll"></section>
-          <div class="roads-head">
-            <h2>도로별 혼잡 순위</h2>
-            <div class="seg" role="tablist" aria-label="도로 종류">
-              <button type="button" class="on" data-rank="all">전체</button>
-              <button type="button" data-rank="101">고속도로</button>
-              <button type="button" data-rank="102">도시고속도로</button>
-            </div>
-          </div>
-          <p id="filterNote" class="filter-note" hidden></p>
-          <ol id="roadList" class="road-list"></ol>
-
-          <section class="hot">
-            <h2>주요 정체 구간</h2>
-            <p class="hint">이어진 지체·정체 구간을 하나로 묶음 (행을 누르면 지도에서 보기)</p>
-            <div class="table-wrap">
-              <table class="table" id="hotspots">
-                <thead><tr><th>상태</th><th>도로·구간</th><th class="num">길이</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-        <div id="detailView" hidden>
-          <button type="button" id="backToList" class="back">도로 목록</button>
-          <section class="detail" id="detail" aria-live="polite"></section>
-        </div>
+      <!-- 도로 상세 (검색·지도 클릭으로 들어옴) -->
+      <section class="pane" data-pane="detail" hidden>
+        <button type="button" id="backToList" class="back">뒤로</button>
+        <section class="detail" id="detail" aria-live="polite"></section>
       </section>
 
       <!-- 사고·공사 -->
@@ -163,8 +136,8 @@
 
   <button type="button" id="toMap" class="to-map" hidden>지도 보기</button>
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=16"></script>
-  <script src="/pattern.js?v=2"></script>
-  <script src="/map.js?v=4"></script>
+  <script src="/app.js?v=17"></script>
+  <script src="/pattern.js?v=4"></script>
+  <script src="/map.js?v=5"></script>
 </body>
 </html>

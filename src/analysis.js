@@ -274,6 +274,45 @@ function overview() {
 }
 
 // 도로 상세
+// 링크별 평소 속도 (같은 요일유형, 같은 15분, 최근 4주, 이틀 이상)
+const linkUsualCache = new Map();
+function linkUsualNow(roadId, ts) {
+  if (!ts) return new Map();
+  const bin = binOf(ts), type = dayType(ts), today = kstDayStart(ts);
+  const ck = `${roadId}|${type}|${bin}|${today}`;
+  const hit = linkUsualCache.get(ck);
+  if (hit) return hit;
+  const dow = '(((ts + 32400) / 86400) + 4) % 7'; // 0 일요일
+  const typeCond = type === 'wd' ? `${dow} BETWEEN 1 AND 5` : type === 'sat' ? `${dow} = 6` : `${dow} = 0`;
+  const rows = db.prepare(`SELECT link_key, AVG(spd) spd, COUNT(DISTINCT (ts + 32400) / 86400) days FROM obs
+    WHERE link_key >= ? AND link_key < ? AND ts >= ? AND ts < ? AND spd > 0 AND ((ts + 32400) % 86400) / 900 = ? AND ${typeCond}
+    GROUP BY link_key`).all(`${roadId}:`, `${roadId};`, today - 28 * 86400, today, bin);
+  const m = new Map(rows.filter((r) => r.days >= 2).map((r) => [r.link_key, Math.round(r.spd)]));
+  linkUsualCache.set(ck, m);
+  if (linkUsualCache.size > 300) linkUsualCache.delete(linkUsualCache.keys().next().value);
+  return m;
+}
+
+// 순서 없는 자료(gg): 노드 연결로 이어지는 순서대로 정렬 (이어지지 않는 링크는 뒤에)
+function orderByNodes(links) {
+  const sk = (l) => l.start_node || (l.start_name && `n:${l.start_name}`);
+  const ek = (l) => l.end_node || (l.end_name && `n:${l.end_name}`);
+  const byStart = groupBy(links.filter(sk), sk);
+  const ends = new Set(links.map(ek).filter(Boolean));
+  const used = new Set(), out = [];
+  const walk = (l) => {
+    let cur = l, prev = null;
+    while (cur && !used.has(cur)) {
+      used.add(cur); out.push(cur);
+      prev = cur;
+      cur = (byStart.get(ek(cur)) || []).find((n) => !used.has(n) && ek(n) !== sk(prev));
+    }
+  };
+  links.filter((l) => !ends.has(sk(l))).sort((a, b) => String(a.start_name).localeCompare(String(b.start_name), 'ko')).forEach(walk);
+  links.forEach((l) => { if (!used.has(l)) walk(l); });
+  return out;
+}
+
 function roadDetail(roadId) {
   const meta = db.prepare('SELECT road_id, source, name, rank FROM roads WHERE road_id = ?').get(roadId);
   if (!meta) return null;
@@ -320,7 +359,8 @@ function roadDetail(roadId) {
     }
 
     // 표: 순서 있는 자료는 도로 순서대로, 순서 없는 자료는 막히는 링크부터
-    const tableLinks = ordered ? ls : [...ls].sort((a, b) => b.grade - a.grade || (a.spd ?? 999) - (b.spd ?? 999));
+    const tableLinks = ordered ? ls : orderByNodes(ls);
+    const usualLink = linkUsualNow(roadId, ts);
     dirs.push({
       dir, label: labels[dir] || dir, ordered,
       current: cur ? {
@@ -330,8 +370,9 @@ function roadDetail(roadId) {
       } : null,
       composition: composition(ls),
       links: tableLinks.map((l) => ({
-        from: l.start_name || UNNAMED, to: l.end_name || UNNAMED, km: round((l.length_m || 0) / 1000, 2), spd: l.spd, grade: l.grade,
-        grade_label: GRADE_LABEL[l.grade],
+        id: l.link_id, from: l.start_name || UNNAMED, to: l.end_name || UNNAMED, km: round((l.length_m || 0) / 1000, 2),
+        spd: l.spd == null ? null : Math.round(l.spd), grade: l.grade, grade_label: GRADE_LABEL[l.grade],
+        usual_spd: usualLink.get(`${roadId}:${l.link_id}`) ?? null,
       })),
       sections: sectionsFor(ls, ordered),
       history: hist.map((h) => ({ ts: h.ts, avg_spd: round(h.avg_spd, 1) })),
@@ -421,6 +462,59 @@ function pattern(roadId, dir) {
     if (!buckets.has(b)) buckets.set(b, new Map());
     buckets.get(b).set(`${r.road_id}|${r.dir}`, r);
   }
+  const data = aggregatePattern(buckets);
+  Object.assign(data, { road_id: roadId || null, dir: dir || null });
+  patternCache.set(ck, { at: Date.now(), data });
+  if (patternCache.size > 200) patternCache.delete(patternCache.keys().next().value);
+  return data;
+}
+
+// 구간 패턴: 한 방향의 링크 from~to 만 (링크 관측값으로 직접 계산)
+function patternSection(roadId, dir, fromId, toId) {
+  const ck = `${roadId}|${dir}|${fromId}|${toId}`;
+  const hit = patternCache.get(ck);
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.data;
+  const links = db.prepare('SELECT link_key, link_id, length_m FROM links WHERE road_id = ? AND dir = ? ORDER BY seq').all(roadId, dir);
+  let i = links.findIndex((l) => l.link_id === fromId), j = links.findIndex((l) => l.link_id === toId);
+  if (i < 0 || j < 0) return null;
+  if (i > j) [i, j] = [j, i];
+  const part = links.slice(i, j + 1);
+  const len = new Map(part.map((l) => [l.link_key, (l.length_m || 0) / 1000]));
+  const q = db.prepare('SELECT ts, spd, grade, vol FROM obs WHERE link_key = ? AND ts >= ?');
+  const since = nowSec() - 28 * 86400;
+  const buckets = new Map(); // b → Map(link_key → row)
+  for (const l of part) {
+    for (const r of q.all(l.link_key, since)) {
+      const b = Math.floor(r.ts / 600) * 600;
+      if (!buckets.has(b)) buckets.set(b, new Map());
+      buckets.get(b).set(l.link_key, r);
+    }
+  }
+  // 링크 값을 도로 집계와 같은 모양으로
+  const summed = new Map();
+  for (const [b, m] of buckets) {
+    let cong = 0, slow = 0, km = 0, travel = 0, vol = 0;
+    for (const [key, r] of m) {
+      const k = len.get(key);
+      if (!(k > 0) || !(r.spd > 0)) continue;
+      km += k; travel += (k / r.spd) * 60; vol += r.vol || 0;
+      if (r.grade === 3) cong += k; else if (r.grade === 2) slow += k;
+    }
+    if (km > 0) summed.set(b, new Map([['x', { cong_km: cong, slow_km: slow, total_km: km, travel_min: travel, vol }]]));
+  }
+  const data = aggregatePattern(summed);
+  Object.assign(data, { road_id: roadId, dir, from: fromId, to: toId });
+  patternCache.set(ck, { at: Date.now(), data });
+  return data;
+}
+
+// 구간 고르기용 지점 목록 (진행 순서)
+function patternPoints(roadId, dir) {
+  return db.prepare('SELECT link_id, start_name, end_name FROM links WHERE road_id = ? AND dir = ? ORDER BY seq').all(roadId, dir)
+    .filter((l) => l.start_name || l.end_name).map((l) => ({ link_id: l.link_id, from: cleanName(l.start_name), to: cleanName(l.end_name) }));
+}
+
+function aggregatePattern(buckets) {
   const wd = (ts) => (kstDate(ts).getUTCDay() + 6) % 7; // 0 월 ... 6 일
   const hr = (ts) => kstDate(ts).getUTCHours();
   const cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ n: 0, idx: 0, spd: 0, vol: 0, days: new Set() })));
@@ -450,10 +544,7 @@ function pattern(roadId, dir) {
     recent[w] = { date: day, hours: hours.map((h) => (h.n ? { idx: round(h.idx / h.n, 0), spd: round(h.spd / h.n, 0), vol: round((h.vol / h.n / maxVol) * 100, 0) } : null)) };
   }
   const days = new Set([...byDate.keys()]).size;
-  const data = { road_id: roadId || null, dir: dir || null, days, grid, recent };
-  patternCache.set(ck, { at: Date.now(), data });
-  if (patternCache.size > 200) patternCache.delete(patternCache.keys().next().value);
-  return data;
+  return { days, grid, recent };
 }
 
 // 다시 보기용 시간축: 최근 48시간, 10분 단위 전체 정체·지체 길이
@@ -523,4 +614,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { withAsOf, currentAsOf, timeline, pattern, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
+module.exports = { withAsOf, currentAsOf, timeline, pattern, patternSection, patternPoints, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };

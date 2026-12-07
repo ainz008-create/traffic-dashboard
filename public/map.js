@@ -64,7 +64,7 @@
         const item = { line, road: r, sg };
         K.event.addListener(line, 'mouseover', () => showHover(item));
         K.event.addListener(line, 'mouseout', () => m.hover.setMap(null));
-        K.event.addListener(line, 'click', () => { selectRoad(item.road.road_id, null, item.sg.f); scrollToPanel(); });
+        K.event.addListener(line, 'click', () => { selectRoad(item.road.road_id, item.sg.d || null, item.sg.f, item.sg.id || null); scrollToPanel(); });
         next.push(item);
       }
     }
@@ -426,7 +426,8 @@
 
   function renderInsights() {
     const list = filtered();
-    $('#insList').innerHTML = list.map((i) => `<li><button type="button" class="ins-card ${ins.sel === i.id ? 'on' : ''}" data-id="${esc(i.id)}">${insightCard(i)}</button></li>`).join('')
+    $('#insList').innerHTML = list.map((i) => `<li><button type="button" class="ins-card ${ins.sel === i.id ? 'on' : ''}" data-id="${esc(i.id)}">${insightCard(i)}</button>
+      <button type="button" class="linkbtn ins-more" data-open="${esc(i.id)}">구간별 자세히</button></li>`).join('')
       || '<li class="muted ins-empty">해당하는 정체 없음</li>';
   }
 
@@ -438,6 +439,13 @@
     renderInsights();
   });
   $('#insList').addEventListener('click', (e) => {
+    const more = e.target.closest('button[data-open]');
+    if (more) {
+      // id = 도로|방향|첫 링크
+      const [road, dir, link] = more.dataset.open.split('|');
+      selectRoad(road, dir === 'all' ? null : dir, null, link);
+      return;
+    }
     const b = e.target.closest('button[data-id]');
     if (b) { focusInsight(b.dataset.id); scrollToMap(); }
   });
@@ -585,7 +593,25 @@
     if (state.at) { state.at = null; document.body.classList.remove('replaying'); loadOverview(); }
   });
 
-  window.mapApi = { focusRoad, refresh: loadLayers, showInsights: () => drawInsightPins(), ready: false };
+  // 구간 하나를 지도에서: 링크 ID 로 찾고, 없으면(반대 방향으로 그려진 경우) 지점 이름으로
+  function focusLink(roadId, l) {
+    if (!m.map || !l) return;
+    highlight(roadId);
+    const mine = m.segs.filter((s) => s.road.road_id === roadId);
+    const hit = mine.find((s) => s.sg.id === l.id) || mine.find((s) => (s.sg.f === l.from && s.sg.t === l.to) || (s.sg.f === l.to && s.sg.t === l.from));
+    if (!hit) { focusRoad(roadId, l.from); return; }
+    const w = weight();
+    hit.line.setOptions({ strokeWeight: w + 7, strokeOpacity: 1, zIndex: 40 });
+    const b = new kakao.maps.LatLngBounds();
+    b.extend(new kakao.maps.LatLng(...hit.sg.a)); b.extend(new kakao.maps.LatLng(...hit.sg.b));
+    m.map.setBounds(b, 90, 90, 90, 90);
+    clearMarks('place');
+    m.hover.setContent(`<div class="map-tip"><strong>${esc(l.from)} → ${esc(l.to)}</strong><br>${chip(l.grade)} ${l.spd != null ? `${l.spd}km/h` : ''}${l.usual_spd != null ? ` · 평소 ${l.usual_spd}km/h` : ''}</div>`);
+    m.hover.setPosition(new kakao.maps.LatLng((hit.sg.a[0] + hit.sg.b[0]) / 2, (hit.sg.a[1] + hit.sg.b[1]) / 2));
+    m.hover.setMap(m.map);
+  }
+
+  window.mapApi = { focusLink, focusRoad, refresh: loadLayers, showInsights: () => drawInsightPins(), ready: false };
   loadInsights();
   boot();
 })();

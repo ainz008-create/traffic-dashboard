@@ -114,7 +114,7 @@ function renderHeadline(o) {
 }
 
 function renderRoadList() {
-  if (!state.overview) return;
+  if (!state.overview || !$('#roadList')) return;
   const roads = state.overview.roads.filter((r) => (state.rank === 'all' || r.rank === state.rank)
     && (!state.q || normQ(r.name).includes(normQ(state.q)) || state.qRoads?.has(r.road_id) || state.qPlaceRoads?.has(r.road_id)));
   $('#roadList').innerHTML = roads.map((r) => {
@@ -132,6 +132,7 @@ function renderRoadList() {
 
 function renderHotspots(o) {
   const body = $('#hotspots tbody');
+  if (!body) return;
   if (!o.hotspots.length) {
     body.innerHTML = '<tr><td colspan="3" class="muted">지체·정체 구간 없음</td></tr>';
     return;
@@ -191,33 +192,29 @@ async function loadRoadEvents(roadId) {
 }
 
 // 상세
-function selectRoad(id, dir = null, markName = null) {
-  state.roadId = id; state.dir = dir; state.mark = markName;
-  showTab('roads');
-  $('#roadsView').hidden = true; $('#detailView').hidden = false;
+// 검색·지도·카드에서 도로로 들어옴. linkId 나 markName(지점 이름)이 있으면 그 구간을 펼친다
+function selectRoad(id, dir = null, markName = null, linkId = null) {
+  state.roadId = id; state.dir = dir; state.mark = markName; state.openLink = linkId;
+  if (document.body.dataset.tab !== 'detail') state.prevTab = document.body.dataset.tab || 'insights';
+  showTab('detail');
   $('.panel').scrollTop = 0;
-  renderRoadList();
   loadDetail();
-  window.mapApi?.focusRoad(id, markName);
+  if (!linkId) window.mapApi?.focusRoad(id, markName);
 }
 
 // 패널 탭
 function showTab(name) {
   document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  if (name !== 'detail' && document.body.dataset.tab === 'detail') { state.roadId = null; window.mapApi?.focusRoad(null); }
   document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
   document.body.dataset.tab = name;
   if (name === 'insights') window.mapApi?.showInsights?.();
-  if (name === 'roads' && !$('#ptAll').dataset.done && state.overview) { $('#ptAll').dataset.done = '1'; Pattern.mount($('#ptAll'), { title: '도로별 요일·시간대 패턴', pick: true }); }
 }
 document.querySelector('.ptabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (b) showTab(b.dataset.tab);
 });
-$('#backToList').addEventListener('click', () => {
-  $('#detailView').hidden = true; $('#roadsView').hidden = false;
-  state.roadId = null; renderRoadList();
-  window.mapApi?.focusRoad(null);
-});
+$('#backToList').addEventListener('click', () => showTab(state.prevTab || 'insights'));
 
 async function loadDetail() {
   try {
@@ -225,6 +222,17 @@ async function loadDetail() {
   } catch { $('#detail').innerHTML = '<p class="empty">도로 정보를 불러오지 못했습니다. 새로고침 후 다시 시도하세요.</p>'; return; }
   const d = state.detail;
   if (!d.dirs.length) { $('#detail').innerHTML = '<p class="empty">수집된 자료 없음</p>'; return; }
+  // 펼칠 구간: 링크 ID 우선, 없으면 검색한 지점에서 출발하는 구간
+  if (!state.openLink && state.mark) {
+    const dirs = state.dir ? d.dirs.filter((x) => x.dir === state.dir) : d.dirs;
+    for (const x of dirs) {
+      const l = x.links.find((k) => k.from === state.mark) || x.links.find((k) => k.to === state.mark);
+      if (l) { state.openLink = l.id; state.dir = x.dir; break; }
+    }
+  }
+  if (state.openLink && !d.dirs.some((x) => x.dir === state.dir && x.links.some((l) => l.id === state.openLink))) {
+    state.dir = d.dirs.find((x) => x.links.some((l) => l.id === state.openLink))?.dir ?? state.dir;
+  }
   if (!d.dirs.some((x) => x.dir === state.dir)) {
     state.dir = [...d.dirs].sort((a, b) => (b.current?.cong_km ?? 0) + (b.current?.slow_km ?? 0) / 2 - ((a.current?.cong_km ?? 0) + (a.current?.slow_km ?? 0) / 2))[0].dir;
   }
@@ -243,117 +251,97 @@ function renderDetail() {
   const x = d.dirs.find((v) => v.dir === state.dir) || d.dirs[0];
   const c = x.current;
   const ordered = x.ordered;
-  const sec = x.sections;
-  const SHOW = 8;
+  const jamN = x.links.filter((l) => l.grade >= 2).length;
 
   let figures = '';
-  if (c && ordered) {
-    const usualNow = x.usual.length ? nearest(x.usual, d.ts) : null;
+  if (c) {
     figures = `
-      <div><dt>평균 속도</dt><dd>${fmt(c.avg_spd)}<small>km/h</small></dd></div>
-      <div><dt>전 구간 소요시간</dt><dd>${fmt(c.travel_min)}<small>분</small></dd><div class="note">원활 시 ${fmt(c.free_min)}분</div></div>
-      <div><dt>평소 이 시간</dt><dd>${usualNow ? `${fmt(usualNow.travel_min)}<small>분</small>` : '–'}</dd>${usualNow ? '' : '<div class="note">수집 중</div>'}</div>
-      <div><dt>정체 / 지체</dt><dd>${fmt(c.cong_km, 1)}<small>/ ${fmt(c.slow_km, 1)}km</small></dd></div>`;
-  } else if (c) {
-    figures = `
-      <div><dt>평균 속도</dt><dd>${fmt(c.avg_spd)}<small>km/h</small></dd><div class="note">원활 기준 ${d.rule.slow}km/h 이상</div></div>
-      <div><dt>평소 이 시간</dt><dd>${c.usual_spd != null ? `${fmt(c.usual_spd)}<small>km/h</small>` : '–'}</dd>${c.usual_spd != null ? '' : '<div class="note">평소 패턴 수집 중</div>'}</div>
-      <div><dt>정체</dt><dd>${fmt(c.cong_km, 1)}<small>km</small></dd></div>
-      <div><dt>지체</dt><dd>${fmt(c.slow_km, 1)}<small>km</small></dd><div class="note">관측 ${fmt(c.total_km, 0)}km 중</div></div>`;
+      <div><dt>평균 속도</dt><dd>${fmt(c.avg_spd)}<small>km/h</small></dd>${c.usual_spd != null ? `<div class="note">평소 이 시간 ${fmt(c.usual_spd)}km/h</div>` : ''}</div>
+      ${ordered ? `<div><dt>전 구간 소요</dt><dd>${fmt(c.travel_min)}<small>분</small></dd><div class="note">원활 시 ${fmt(c.free_min)}분</div></div>`
+        : `<div><dt>관측 길이</dt><dd>${fmt(c.total_km, 0)}<small>km</small></dd></div>`}
+      <div><dt>정체 / 지체</dt><dd>${fmt(c.cong_km, 1)}<small> / ${fmt(c.slow_km, 1)}km</small></dd></div>
+      <div><dt>막힌 구간</dt><dd>${jamN}<small>곳</small></dd><div class="note">전체 ${x.links.length}구간 중</div></div>`;
   }
-
-  const secRow = (s) => `<tr>
-    <td>${chip(s.grade)}</td>
-    <td><span class="place">${esc(s.from)}</span><span class="arrow">→</span><span class="place">${esc(s.to)}</span></td>
-    <td class="num">${km(s.km)}</td><td class="num">${fmt(s.avg_spd)}km/h</td></tr>`;
-  const secTable = (rows) => `<div class="table-wrap"><table class="table"><thead><tr><th>상태</th><th>구간</th><th class="num">길이</th><th class="num">평균 속도</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  const legend = `<div class="legend">${[1, 2, 3, 0].map((g) => chip(g)).join('')}</div>`;
 
   $('#detail').innerHTML = `
     <div class="road-title">${mark(d.road_id, d.rank)}<h1>${esc(d.name)}</h1></div>
     <p class="collected">${esc(d.rank_label)}${d.ts ? ` | ${fullTime(d.ts)} 기준` : ''}</p>
-    <div id="focus"></div>
     ${d.dirs.length > 1 ? `<div class="tabs" role="tablist" aria-label="방향">
       ${d.dirs.map((v) => `<button type="button" role="tab" data-dir="${esc(v.dir)}" class="${v.dir === x.dir ? 'on' : ''}" aria-selected="${v.dir === x.dir}">${esc(v.label)}</button>`).join('')}
     </div>` : ''}
-    ${c ? `<p class="verdict">현재 ${chip(overall(c))}${c.usual_spd != null ? `<span class="muted">평소 이 시간 ${fmt(c.usual_spd)}km/h</span>` : ''}</p>` : ''}
     ${figures ? `<dl class="figures">${figures}</dl>` : ''}
+    ${ordered ? '<div class="strip" id="strip"></div>' : ''}
 
-    <div class="block">
-      <div class="block-head"><h2>${ordered ? '구간별 상태' : '도로 상태'}</h2>${ordered ? legend : ''}</div>
-      ${ordered ? '<div class="strip" id="strip"></div>' : `${bar(x.composition, 'big-bar')}
-        <div class="comp-legend">${[['good', 1], ['slow', 2], ['jam', 3], ['none', 0]].filter(([k]) => x.composition[k] > 0)
-          .map(([k, g]) => `<span>${chip(g)}<span class="km">${km(x.composition[k])}</span></span>`).join('')}</div>`}
+    <div class="block lk-block">
+      <div class="block-head"><h2>구간별 (IC → IC)</h2>
+        <label class="lk-filter"><input type="checkbox" id="onlyJam" ${state.onlyJam ? 'checked' : ''}> 막힌 구간만</label></div>
+      <p class="lk-hint">${ordered ? '진행 순서대로' : '이어지는 순서대로'}. 구간을 누르면 요일·시간대별 기록이 펼쳐짐</p>
+      <ol class="lk-list" id="lkList"></ol>
+      ${!ordered ? '<p class="source-note">경기도 자료는 방향 구분이 없어 양방향 구간이 함께 나옴</p>' : ''}
     </div>
 
-    <div class="block">
-      <h2>정체·지체 구간${sec.length ? ` <span class="muted" style="font-weight:400;font-size:14px">${sec.length}곳</span>` : ''}</h2>
-      ${sec.length ? secTable(sec.slice(0, SHOW).map(secRow).join('')) : '<p class="muted">정체 구간 없음</p>'}
-      ${sec.length > SHOW ? `<details class="more"><summary>나머지 ${sec.length - SHOW}곳</summary>${secTable(sec.slice(SHOW).map(secRow).join(''))}</details>` : ''}
-      ${!ordered ? `<p class="source-note">${d.source === 'its'
-        ? 'ITS 자료는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. 30분 이상 간격으로 수집.'
-        : '경기도 자료에는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. IC 주변 일반도로가 일부 포함될 수 있음.'}</p>` : ''}
-    </div>
+    <div class="block" id="roadEvents" hidden></div>
 
-    <div class="block" id="roadEvents" hidden>
-    </div>
-
-    <div class="block">
-      <div class="block-head"><h2>평균 속도 추이 (24시간 + 3시간 예측)</h2>
-        <div class="legend"><span><i class="ln"></i>실측</span><span><i class="ln usual"></i>평소</span><span><i class="ln fc"></i>예측</span></div>
-      </div>
+    <details class="block more-block" id="moreTrend"><summary>도로 전체 속도 추이 (24시간 + 3시간 예측)</summary>
+      <div class="legend"><span><i class="ln"></i>실측</span><span><i class="ln usual"></i>평소</span><span><i class="ln fc"></i>예측</span></div>
       <div class="chart" id="chart"></div>
       ${x.forecast ? `<p class="chart-note">예측 방법: ${esc(x.forecast.label)}</p>` : ''}
-    </div>
-
-    <div class="block pt" id="ptRoad"></div>
-
-    ${x.advice ? `<div class="block">
-      <h2>출발 시각별 예상 소요시간</h2>
-      <p class="muted" style="margin:4px 0 12px;font-size:14px">기준: ${esc(x.advice.basis)}</p>
+    </details>
+    ${x.advice ? `<details class="block more-block" id="moreAdvice"><summary>출발 시각별 예상 소요시간</summary>
+      <p class="muted" style="margin:4px 0 8px;font-size:13px">기준: ${esc(x.advice.basis)}</p>
       <p class="advice-msg">${esc(x.advice.message)}</p>
       <div class="advice" id="advice"></div>
-    </div>` : ''}
-
-    <div class="block">
-      <details><summary>세부 구간 ${x.links.length}개</summary>
-        <div class="table-wrap"><table class="table"><thead><tr><th>상태</th><th>구간</th><th class="num">길이</th><th class="num">속도</th></tr></thead><tbody>
-        ${x.links.map((l) => `<tr><td>${chip(l.grade)}</td><td>${esc(l.from)}<span class="arrow">→</span>${esc(l.to)}</td><td class="num">${km(l.km)}</td><td class="num">${l.spd == null ? '–' : `${fmt(l.spd)}km/h`}</td></tr>`).join('')}
-        </tbody></table></div></details>
-    </div>`;
+    </details>` : ''}
+    <details class="block more-block" id="morePattern"><summary>도로 전체 요일·시간대 패턴</summary><div class="pt" id="ptRoad"></div></details>`;
 
   $('#detail .tabs')?.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-dir]');
-    if (b) { state.dir = b.dataset.dir; renderDetail(); }
+    if (b) { state.dir = b.dataset.dir; state.openLink = null; renderDetail(); }
+  });
+  $('#onlyJam').addEventListener('change', (e) => { state.onlyJam = e.target.checked; renderLinks(x); });
+  $('#moreTrend').addEventListener('toggle', (e) => { if (e.target.open) drawChart(x, d.ts, d.rule); });
+  $('#moreAdvice')?.addEventListener('toggle', (e) => { if (e.target.open) drawAdvice(x.advice); });
+  $('#morePattern').addEventListener('toggle', (e) => {
+    if (e.target.open && !$('#ptRoad').dataset.done) { $('#ptRoad').dataset.done = '1'; Pattern.mount($('#ptRoad'), { road: d.road_id, dir: x.dir }); }
   });
   if (ordered) drawStrip(x);
-  drawChart(x, d.ts, d.rule);
-  if (x.advice) drawAdvice(x.advice);
-  if (typeof Pattern !== 'undefined') Pattern.mount($('#ptRoad'), { road: d.road_id, dir: x.dir, title: `요일·시간대 패턴${d.dirs.length > 1 ? ` (${x.label})` : ''}` });
+  renderLinks(x);
   loadRoadEvents(d.road_id);
-  renderFocus();
 }
 
-// 검색한 지점: 그 지점에서 나가고 들어오는 구간의 지금 상태
-async function renderFocus() {
-  const el = $('#focus');
-  if (!el || !state.mark) { if (el) el.innerHTML = ''; return; }
-  const name = state.mark, road = state.roadId;
-  let p;
-  try { p = await getJSON(`/api/place?road=${encodeURIComponent(road)}&node=${encodeURIComponent(name)}`); } catch { p = null; }
-  if (state.mark !== name || state.roadId !== road) return;
-  const rows = p?.links ?? [];
-  el.innerHTML = `<div class="focus" role="status">
-    <div class="focus-head"><p>검색 지점: <b>${esc(name)}</b> <span class="muted">(${esc(state.detail?.name ?? '')})</span></p><button type="button" class="linkbtn" id="focusClear">닫기</button></div>
-    ${rows.length ? `<table class="table"><tbody>${rows.map((l) => `<tr>
-      <td>${chip(l.grade)}</td>
-      <td><span class="place">${esc(l.from)}</span><span class="arrow">→</span><span class="place">${esc(l.to)}</span></td>
-      <td class="dirtag">${l.outgoing ? '출발' : '도착'}</td>
-      <td class="num">${l.spd == null ? '–' : `${fmt(l.spd)}km/h`}</td></tr>`).join('')}</tbody></table>`
-      : '<p class="muted" style="margin:6px 0 0;font-size:14px">최근 자료 없음</p>'}
-  </div>`;
-  $('#focusClear').onclick = () => { state.mark = null; renderFocus(); };
+// 구간 목록 (이 화면의 중심)
+function renderLinks(x) {
+  const d = state.detail;
+  const list = state.onlyJam ? x.links.filter((l) => l.grade >= 2 || l.id === state.openLink) : x.links;
+  $('#lkList').innerHTML = list.map((l) => {
+    const open = l.id === state.openLink;
+    const slow = l.spd != null && l.usual_spd != null && l.spd <= l.usual_spd * 0.65;
+    const diff = l.spd != null && l.usual_spd != null ? l.spd - l.usual_spd : null;
+    return `<li class="lk g${l.grade ?? 0} ${open ? 'open' : ''}" data-id="${esc(l.id)}">
+      <button type="button" class="lk-row" data-id="${esc(l.id)}" aria-expanded="${open}">
+        <span class="lk-name"><span class="from">${esc(l.from)}</span><span class="arrow">→</span><span class="to">${esc(l.to)}</span></span>
+        <span class="lk-spd">${l.spd != null ? `<b>${fmt(l.spd)}</b><small>km/h</small>` : '<small>정보 없음</small>'}</span>
+        <span class="lk-sub">${chip(l.grade)}<span>${km(l.km)}</span>${l.usual_spd != null ? `<span>평소 ${fmt(l.usual_spd)}km/h${diff != null && Math.abs(diff) >= 3 ? ` <em class="${diff < 0 ? 'down' : 'up'}">${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff))}</em>` : ''}</span>` : ''}${slow ? '<span class="lk-flag">평소보다 느림</span>' : ''}</span>
+      </button>
+      ${open ? '<div class="lk-body"><div class="pt lk-pt"></div></div>' : ''}
+    </li>`;
+  }).join('') || '<li class="muted lk-empty">막힌 구간 없음</li>';
+  const open = $('#lkList .lk.open');
+  if (open) {
+    Pattern.mount(open.querySelector('.lk-pt'), { road: d.road_id, dir: x.dir, from: state.openLink, to: state.openLink, compact: true });
+    const l = x.links.find((k) => k.id === state.openLink);
+    window.mapApi?.focusLink?.(d.road_id, l);
+  }
 }
+
+$('#detail').addEventListener('click', (e) => {
+  const b = e.target.closest('.lk-row');
+  if (!b) return;
+  const x = state.detail.dirs.find((v) => v.dir === state.dir) || state.detail.dirs[0];
+  state.openLink = state.openLink === b.dataset.id ? null : b.dataset.id;
+  renderLinks(x);
+  $('#lkList .lk.open')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 
 const nearest = (arr, ts) => arr.reduce((a, b) => (Math.abs(b.ts - ts) < Math.abs(a.ts - ts) ? b : a));
 
@@ -389,6 +377,10 @@ function drawStrip(x) {
     const html = `<b>${esc(l.from)} → ${esc(l.to)}</b><div class="row"><span>${GRADE[l.grade]}</span><span>${l.spd == null ? '–' : `${fmt(l.spd)}km/h`}</span></div><div class="row"><span>길이</span><span>${km(l.km)}</span></div>`;
     node.addEventListener('mousemove', (e) => showTip(html, e.clientX, e.clientY));
     node.addEventListener('mouseleave', hideTip);
+    node.addEventListener('click', () => {
+      hideTip(); state.openLink = l.id; renderLinks(x);
+      $('#lkList .lk.open')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
   });
 }
 
@@ -479,21 +471,6 @@ function drawAdvice(a) {
 }
 
 // 목록·표 이벤트
-$('#roadList').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-id]');
-  if (b) selectRoad(b.dataset.id);
-});
-$('#hotspots').addEventListener('click', (e) => {
-  const tr = e.target.closest('tr[data-id]');
-  if (tr) selectRoad(tr.dataset.id, tr.dataset.dir || null, tr.dataset.from || null);
-});
-document.querySelector('#roadsView .seg').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-rank]');
-  if (!b) return;
-  state.rank = b.dataset.rank;
-  document.querySelectorAll('#roadsView .seg button').forEach((x) => x.classList.toggle('on', x === b));
-  renderRoadList();
-});
 $('#refresh').addEventListener('click', loadOverview);
 $('#eventTable').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]');
@@ -548,6 +525,7 @@ function clearSearch() {
 }
 function renderFilterNote() {
   const el = $('#filterNote');
+  if (!el) return;
   if (!state.q) { el.hidden = true; return; }
   el.hidden = false;
   el.innerHTML = `<span>"${esc(state.q)}" 검색 결과</span><button type="button" class="linkbtn">전체 보기</button>`;

@@ -27,7 +27,7 @@ function segments(analysis) {
       const k = [fuzzy.canon(l.start_name), fuzzy.canon(l.end_name)].sort().join('|');
       const prev = pairs.get(k);
       if (!prev || l.grade > prev.g) {
-        pairs.set(k, { a: [round(a.lat, 5), round(a.lng, 5)], b: [round(b.lat, 5), round(b.lng, 5)], g: l.grade || 0, s: l.spd ? Math.round(l.spd) : null, f: l.start_name, t: l.end_name });
+        pairs.set(k, { a: [round(a.lat, 5), round(a.lng, 5)], b: [round(b.lat, 5), round(b.lng, 5)], g: l.grade || 0, s: l.spd ? Math.round(l.spd) : null, f: l.start_name, t: l.end_name, id: l.link_id, d: l.dir });
       }
     }
     if (pairs.size) roads.push({ road_id: r.road_id, name: r.name, rank: r.rank, segs: [...pairs.values()] });
