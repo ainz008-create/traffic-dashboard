@@ -41,7 +41,8 @@ async function getAll(op, params = {}) {
 }
 
 // 노선명 "경부선" → "경부고속도로", 노선번호 "0010" → 1번 (도로공사 노선코드는 번호 × 10, 지선은 끝자리가 0 이 아님)
-const roadName = (n) => String(n || '').trim().replace(/선$/, '고속도로');
+// "남해선(순천-부산)" → "남해고속도로(순천-부산)"
+const roadName = (n) => String(n || '').trim().replace(/선(?=\(|$)/, '고속도로');
 const routeNumber = (code) => {
   const n = parseInt(code, 10);
   if (!(n > 0)) return null;
@@ -80,7 +81,8 @@ async function fetchTraffic() {
     if (!roads.has(roadId)) {
       roads.set(roadId, { road_id: roadId, source: 'ex', route_id: code, name: roadName(it.routeName) || `${routeNumber(code)}번 고속도로`, rank: '101', links: [] });
     }
-    const [from, to] = String(it.conzoneName || '').split('-').map((s) => s.trim() || null);
+    const parts = String(it.conzoneName || '').split('-').map((s) => s.trim()).filter(Boolean);
+    const from = parts[0] || null, to = parts.length > 1 ? parts[parts.length - 1] : null;
     const spd = z.spd.length ? z.spd.reduce((a, b) => a + b, 0) / z.spd.length : null;
     const trvl = z.time.length ? z.time.reduce((a, b) => a + b, 0) / z.time.length : null;
     const m = id.match(/CZ([A-Z])(\d+)$/);
@@ -124,14 +126,16 @@ async function fetchEvents() {
   for (const e of items) {
     if (/이벤트|홍보/.test(e.accType || '')) continue;
     const date = String(e.accDate || '').replace(/\./g, '-');
-    // 한 달 넘게 지난 항목은 제외 (목록에 오래된 홍보성 항목이 섞여 있음)
-    if (date && Date.parse(`${date}T00:00:00+09:00`) < Date.now() - 30 * 86400e3) continue;
+    // 처리 상태가 '진행'이 아니면서 사흘 넘게 지난 항목은 제외 (목록에 끝난 항목이 섞여 있음)
+    const old = date && Date.parse(`${date}T00:00:00+09:00`) < Date.now() - 3 * 86400e3;
+    if (old && !/진행/.test(e.accProcessNM || '')) continue;
     const lanes = [1, 2, 3, 4, 5, 6].filter((i) => e[`laneYn${i}`] === 'Y');
-    const message = pick(e, /smsText|Text$|accPointNm|accPointNM|conzoneName|accPoint/i);
-    const road = pick(e, /^routeN(ame|m)$/i);
+    // 예) accPointNM "동탄방향 26.0" + smsText "K (2차로) 비탈면보수 작업중"
+    const message = [e.accPointNM, e.smsText].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || null;
+    const road = pick(e, /^(roadNM|routeN(ame|m))$/i);
     const id = ['ex', e.accDate, e.accHour, e.accTypeCode, road, e.startEndTypeCode, message].join('|');
     upsertEvent.run(id, e.accType || null, e.startEndTypeCode || null, road ? roadName(road) : null,
-      pick(e, /^routeNo$/i), null, num(e.xValue ?? e.coordX), num(e.yValue ?? e.coordY),
+      (pick(e, /^(nosunNM|routeNo)$/i) || '').padStart(4, '0') || null, null, num(e.xValue ?? e.coordX), num(e.yValue ?? e.coordY),
       lanes.length ? `${lanes.join('·')}차로 통제` : null, message,
       date && e.accHour ? `${date} ${e.accHour}` : date || null, null, t, t);
     n++;
