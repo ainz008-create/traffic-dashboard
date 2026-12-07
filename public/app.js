@@ -13,6 +13,11 @@ const km = (v) => `${fmt(v, v >= 100 ? 0 : 1)}km`;
 
 const state = { at: null, overview: null, rank: 'all', q: '', qPlaceRoads: null, roadId: null, dir: null, detail: null, mark: null };
 
+// 모바일: 지도가 위, 패널이 아래로 쌓이는 화면
+const isMobile = () => matchMedia('(max-width: 860px)').matches;
+const scrollToMap = () => { if (isMobile()) window.scrollTo({ top: 0, behavior: 'smooth' }); };
+const scrollToPanel = () => { if (isMobile()) document.querySelector('.ptabs').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
 // 지난 시간 다시 보기 중이면 모든 분석 요청에 기준 시각을 붙인다
 const withAt = (u) => (state.at ? `${u}${u.includes('?') ? '&' : '?'}at=${state.at}` : u);
 
@@ -604,3 +609,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { re
 
 loadOverview();
 setInterval(loadOverview, 60000);
+
+// 모바일에서 지도가 화면 밖으로 나가면 '지도 보기' 버튼
+if ('IntersectionObserver' in window) {
+  const btn = $('#toMap');
+  new IntersectionObserver(([e]) => { btn.hidden = e.isIntersecting || !isMobile(); }, { threshold: 0.15 }).observe(document.querySelector('.mapwrap'));
+  btn.addEventListener('click', scrollToMap);
+}

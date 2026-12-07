@@ -501,3 +501,50 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .pt .ln-recent { fill: none; stroke: #e08a00; stroke-width: 2; stroke-dasharray: 5 3; }
 .pt .cross { stroke: var(--ink-3); stroke-width: 1; }
 .pt-table { margin-top: 8px; font-size: 13px; }
+
+/* 브랜드 */
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brand-mark { width: 22px; height: 22px; color: var(--navy); flex: none; }
+.brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
+.brand-sub { font-size: 12.5px; font-weight: 500; color: var(--ink-3); margin-left: 2px; white-space: nowrap; }
+.to-map { display: none; }
+
+/* 모바일 */
+@media (max-width: 860px) {
+  html, body.mapapp { height: auto; }
+  body.mapapp { overflow: visible; } /* 창(window) 자체가 스크롤되게 */
+  .mapapp .bar { padding: 8px 12px; gap: 8px 10px; }
+  .brand-sub { display: none; }
+  .mapapp .meta { gap: 8px; font-size: 12px; }
+  .mapapp .meta .btn { padding: 4px 9px; font-size: 12.5px; }
+  .mapapp .search input, .mapapp .rf-field input { font-size: 16px; } /* iOS 확대 방지 */
+  .mapapp .search input { padding: 9px 12px 9px 36px; }
+  .mapapp .search-icon { left: 11px; top: 12px; }
+
+  .mapwrap { height: 46vh; min-height: 300px; }
+  .map-tools { top: 8px; left: 8px; padding: 4px 8px; gap: 8px; font-size: 12px; }
+  .map-legend { top: 8px; right: 8px; bottom: auto; padding: 4px 8px; gap: 8px; font-size: 11.5px; }
+  .map-msg { top: 46px; font-size: 12px; padding: 5px 10px; max-width: calc(100% - 24px); }
+  .replay { bottom: 10px; width: calc(100% - 16px); }
+  .rp-open { font-size: 13px; padding: 6px 12px; }
+  .rp-body { padding: 8px 10px 6px; }
+  .rp-time { min-width: 0; font-size: 13px; flex: 1; }
+  .rp-quick { order: 3; width: 100%; overflow-x: auto; white-space: nowrap; gap: 14px; padding-top: 2px; }
+  .rp-track { height: 32px; }
+
+  .panel { padding: 0 14px 90px; }
+  .ptabs { position: sticky; top: 0; z-index: 20; margin: 0 -14px 12px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+  .ptabs::-webkit-scrollbar { display: none; }
+  .ptabs button { white-space: nowrap; font-size: 14.5px; margin-right: 18px; padding: 12px 0 10px; }
+  .rf-hint { display: none; }
+  .rf-actions { margin-left: 0; }
+  .mapapp .rf-field .ac { left: 0; }
+  .mapapp .rf-field { flex-wrap: wrap; }
+  .mapapp .rf-field label { width: 100%; margin-bottom: 3px; }
+  .ins-tip { width: 240px; }
+  .otabs .om { font-size: 20px; }
+
+  .to-map { display: block; position: fixed; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; background: var(--navy); color: #fff;
+    border: 0; border-radius: 22px; padding: 10px 16px; font: inherit; font-size: 14px; font-weight: 700; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3); }
+  .to-map[hidden] { display: none; }
+}

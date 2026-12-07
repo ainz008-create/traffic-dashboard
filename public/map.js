@@ -64,7 +64,7 @@
         const item = { line, road: r, sg };
         K.event.addListener(line, 'mouseover', () => showHover(item));
         K.event.addListener(line, 'mouseout', () => m.hover.setMap(null));
-        K.event.addListener(line, 'click', () => selectRoad(item.road.road_id, null, item.sg.f));
+        K.event.addListener(line, 'click', () => { selectRoad(item.road.road_id, null, item.sg.f); scrollToPanel(); });
         next.push(item);
       }
     }
@@ -265,6 +265,7 @@
     if (!d.options?.length) { out.innerHTML = '<p class="route-error">경로 없음</p>'; return; }
     route.data = d; route.i = 0;
     drawRoutes(true);
+    scrollToMap();
     renderRoute();
   }
 
@@ -438,7 +439,7 @@
   });
   $('#insList').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-id]');
-    if (b) focusInsight(b.dataset.id);
+    if (b) { focusInsight(b.dataset.id); scrollToMap(); }
   });
 
   const midOf = (i) => (i.a && i.b ? [(i.a[0] + i.b[0]) / 2, (i.a[1] + i.b[1]) / 2] : i.a || i.b);
@@ -475,7 +476,7 @@
       el.type = 'button';
       el.className = `ins-pin ${i.kind === 'anomaly' ? 'a' : 's'}`;
       el.textContent = `${i.road.replace(/고속도로.*$/, '')} ${i.kind === 'anomaly' ? '이상' : '확산'}`;
-      el.addEventListener('click', () => { showTab('insights'); focusInsight(i.id); });
+      el.addEventListener('click', () => { showTab('insights'); focusInsight(i.id); scrollToPanel(); });
       m.insPins.push(new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(...p), content: el, yAnchor: 1.2, zIndex: 25, map: m.map }));
     }
   }

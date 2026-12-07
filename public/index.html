@@ -3,15 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>고속도로 이상 정체 탐지</title>
+  <meta name="theme-color" content="#1f4e9c">
+  <title>로드레이더 - 고속도로 이상 정체 탐지</title>
   <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=13">
+  <link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body class="mapapp">
   <header class="masthead">
     <div class="bar">
-      <a class="brand" href="/">고속도로 이상 정체 탐지</a>
+      <a class="brand" href="/" aria-label="로드레이더 홈">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".6"/><path d="M12 12 L19.8 7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="17" cy="15.5" r="2" fill="#db3434"/></svg>
+        <span class="brand-name">로드레이더</span><span class="brand-sub">고속도로 이상 정체 탐지</span>
+      </a>
       <div class="search" role="search">
         <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="roadQ" type="search" placeholder="도로, IC·JC 검색 (띄어쓰기·초성·오타 허용)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
@@ -157,9 +161,10 @@
     </section>
   </div>
 
+  <button type="button" id="toMap" class="to-map" hidden>지도 보기</button>
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=14"></script>
+  <script src="/app.js?v=15"></script>
   <script src="/pattern.js?v=1"></script>
-  <script src="/map.js?v=3"></script>
+  <script src="/map.js?v=4"></script>
 </body>
 </html>
