@@ -73,6 +73,7 @@ const server = http.createServer((req, res) => {
     }
     if (url.pathname === '/api/pattern/points') return json(req, res, 200, analysis.patternPoints(url.searchParams.get('road') || '', url.searchParams.get('dir') || ''));
     if (url.pathname === '/api/timeline') return json(req, res, 200, analysis.timeline(Math.min(14 * 24, Number(url.searchParams.get('hours') || 48))));
+    if (url.pathname === '/api/top') return json(req, res, 200, asOf(() => analysis.topLinks(5)));
     if (url.pathname === '/api/overview') return json(req, res, 200, asOf(() => analysis.overview()));
     if (url.pathname === '/api/road') {
       const d = asOf(() => analysis.roadDetail(url.searchParams.get('id') || ''));

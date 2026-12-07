@@ -441,6 +441,44 @@ function placeDetail(roadId, node) {
   };
 }
 
+// 지금 가장 막히는 IC→IC 구간 (원활 속도 대비 가장 느린 순). 정체가 없을 때도 가장 느린 곳을 보여준다
+const topCache = new Map();
+function topLinks(n = 5) {
+  const ov = overview();
+  const ck = `${ov.updated_ts}|${n}`;
+  if (topCache.has(ck)) return topCache.get(ck);
+  const cand = [];
+  for (const r of ov.roads) {
+    const rule = ruleFor(r.rank);
+    const ordered = isOrderedSource(r.source);
+    const labels = dirLabels(linkStates(r.road_id, r.ts, r.source), ordered);
+    for (const l of linkStates(r.road_id, r.ts, r.source)) {
+      if (!(l.spd > 0) || !(l.length_m >= 500) || !l.start_name || !l.end_name) continue;
+      cand.push({ road_id: r.road_id, road: r.name, rank: r.rank, ts: r.ts, dir: ordered ? l.dir : null, dir_label: ordered ? labels[l.dir] : null,
+        id: l.link_id, from: l.start_name, to: l.end_name, km: round(l.length_m / 1000), spd: Math.round(l.spd), grade: l.grade,
+        ratio: l.spd / rule.freeFlow });
+    }
+  }
+  cand.sort((a, b) => a.ratio - b.ratio || b.km - a.km);
+  // 같은 도로·방향에서 이어진 구간이 목록을 독차지하지 않게 도로·방향당 2개까지
+  const per = new Map(), out = [];
+  for (const c of cand) {
+    const k = `${c.road_id}|${c.dir}`;
+    if ((per.get(k) || 0) >= 2) continue;
+    per.set(k, (per.get(k) || 0) + 1);
+    out.push(c);
+    if (out.length >= n) break;
+  }
+  for (const c of out) {
+    c.usual_spd = linkUsualNow(c.road_id, c.ts).get(`${c.road_id}:${c.id}`) ?? null;
+    delete c.ratio; delete c.ts;
+  }
+  const data = { ts: ov.updated_ts, congested: out.some((c) => c.grade >= 2), items: out };
+  topCache.set(ck, data);
+  if (topCache.size > 60) topCache.delete(topCache.keys().next().value);
+  return data;
+}
+
 // 요일 x 시간 패턴 (최근 4주). roadId 없으면 전체 도로 합산
 const patternCache = new Map();
 function pattern(roadId, dir) {
@@ -614,4 +652,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { withAsOf, currentAsOf, timeline, pattern, patternSection, patternPoints, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
+module.exports = { withAsOf, currentAsOf, timeline, topLinks, pattern, patternSection, patternPoints, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };

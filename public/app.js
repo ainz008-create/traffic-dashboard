@@ -89,6 +89,7 @@ async function loadOverview() {
   renderHeadline(o);
   renderRoadList();
   renderHotspots(o);
+  loadTop();
   applyScope(o);
   loadEvents();
   if (state.roadId) loadDetail();
@@ -201,6 +202,25 @@ function selectRoad(id, dir = null, markName = null, linkId = null) {
   loadDetail();
   if (!linkId) window.mapApi?.focusRoad(id, markName);
 }
+
+// 지금 가장 막히는 구간 TOP 5 (첫 화면에서 바로 구간 상세로)
+async function loadTop() {
+  let t;
+  try { t = await getJSON(withAt('/api/top')); } catch { return; }
+  $('#topTitle').textContent = t.congested ? '지금 가장 막히는 구간' : '지금 가장 느린 구간 (큰 정체 없음)';
+  $('#topList').innerHTML = t.items.map((l) => {
+    const diff = l.usual_spd != null ? l.spd - l.usual_spd : null;
+    return `<li class="lk g${l.grade}"><button type="button" class="lk-row" data-road="${esc(l.road_id)}" data-dir="${esc(l.dir ?? '')}" data-link="${esc(l.id)}">
+      <span class="lk-name"><span class="top-road">${mark(l.road_id, l.rank)}${esc(l.road)}</span><span class="from">${esc(l.from)}</span><span class="arrow">→</span><span class="to">${esc(l.to)}</span></span>
+      <span class="lk-spd"><b>${fmt(l.spd)}</b><small>km/h</small></span>
+      <span class="lk-sub">${chip(l.grade)}<span>${km(l.km)}</span>${l.usual_spd != null ? `<span>평소 ${fmt(l.usual_spd)}km/h${diff != null && Math.abs(diff) >= 3 ? ` <em class="${diff < 0 ? 'down' : 'up'}">${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff))}</em>` : ''}</span>` : ''}</span>
+    </button></li>`;
+  }).join('') || '<li class="muted lk-empty">자료 수집 중</li>';
+}
+$('#topList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-link]');
+  if (b) selectRoad(b.dataset.road, b.dataset.dir || null, null, b.dataset.link);
+});
 
 // 패널 탭
 function showTab(name) {

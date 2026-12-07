@@ -586,3 +586,9 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .more-block { border-top: 1px solid var(--line); padding-top: 10px; }
 .back::before { content: "‹ "; }
 .seg-rect { cursor: pointer; }
+
+.top-links { margin: 4px 0 18px; }
+.top-links h2 { font-size: 15px; margin: 0 0 8px; }
+.top-list .lk-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; }
+.top-road { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
+.top-road .shield, .top-road .citymark { width: 18px; height: 18px; }
