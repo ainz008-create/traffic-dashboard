@@ -25,8 +25,10 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 const UNNAMED = '이름 없는 지점';
 
 // ── 기본 조회 ─────────────────────────────────────────
+// 전국 소스가 켜져서 경기도 수집 대상에서 빠진 도로(경기도 고속도로)는 목록·검색에서 숨긴다
+const activeRoad = (r) => r.source !== 'gg' || config.gg.ranks.length === 0 || config.gg.ranks.includes(String(r.rank));
 function roadsMeta() {
-  return db.prepare('SELECT road_id, source, name, rank FROM roads').all();
+  return db.prepare('SELECT road_id, source, name, rank FROM roads').all().filter(activeRoad);
 }
 
 function groupBy(arr, fn) {

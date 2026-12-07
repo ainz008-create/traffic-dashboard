@@ -51,11 +51,13 @@ async function syncRoads() {
 
 async function fetchTraffic(roads) {
   if (!config.gg.key) return [];
-  const ggRoads = roads.filter((r) => r.source === 'gg');
+  // 이미 DB 에 있는 도로라도 지금 설정(GG_ROAD_RANKS)에 없는 등급이면 수집하지 않는다
+  const ggRoads = roads.filter((r) => r.source === 'gg' && (config.gg.ranks.length === 0 || config.gg.ranks.includes(String(r.rank))));
   // 도로 하나에 15~20초씩 걸려서 동시 6개로 호출
   const results = await pool(ggRoads, 6, async (road) => {
     const res = await call('getRoadLinkTrafficInfoList', { routeId: road.route_id });
     const rows = records(res.xml, 'linkId');
+    if (res.code === '4') return []; // 결과 없음 (예: 제2경인 인천대교 구간) → 조용히 넘어감
     checkHeader(res, rows, `${road.name} 소통정보`);
     return rows.map((t) => {
       const spd = num(t.spd), trvl = num(t.trvlTime);
