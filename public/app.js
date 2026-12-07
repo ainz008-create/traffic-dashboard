@@ -80,8 +80,8 @@ async function loadOverview() {
   renderHotspots(o);
   applyScope(o);
   loadEvents();
-  if (!state.roadId && o.roads[0]) selectRoad(o.roads[0].road_id);
-  else if (state.roadId) loadDetail();
+  if (state.roadId) loadDetail();
+  window.mapApi?.refresh();
 }
 
 function renderHeadline(o) {
@@ -122,25 +122,22 @@ function renderRoadList() {
 function renderHotspots(o) {
   const body = $('#hotspots tbody');
   if (!o.hotspots.length) {
-    body.innerHTML = '<tr><td colspan="5" class="muted">지체·정체 구간 없음</td></tr>';
+    body.innerHTML = '<tr><td colspan="3" class="muted">지체·정체 구간 없음</td></tr>';
     return;
   }
   const rank = new Map(o.roads.map((r) => [r.road_id, r.rank]));
-  body.innerHTML = o.hotspots.map((h) => `
-    <tr class="clickable" data-id="${esc(h.road_id)}" data-dir="${esc(h.dir ?? '')}">
+  body.innerHTML = o.hotspots.slice(0, 30).map((h) => `
+    <tr class="clickable" data-id="${esc(h.road_id)}" data-dir="${esc(h.dir ?? '')}" data-from="${esc(h.from)}">
       <td>${chip(h.grade)}</td>
-      <td><span class="road-cell">${mark(h.road_id, rank.get(h.road_id))}${esc(h.road)}</span>${h.dir_label ? `<div class="muted" style="font-size:12.5px">${esc(h.dir_label)}</div>` : ''}</td>
-      <td><span class="place">${esc(h.from)}</span><span class="arrow">→</span><span class="place">${esc(h.to)}</span></td>
-      <td class="num">${km(h.km)}</td><td class="num">${fmt(h.avg_spd)}km/h</td>
+      <td><span class="road-cell">${mark(h.road_id, rank.get(h.road_id))}${esc(h.road)}</span>
+        <div class="hs-sec"><span class="place">${esc(h.from)}</span><span class="arrow">→</span><span class="place">${esc(h.to)}</span> <span class="muted">${fmt(h.avg_spd)}km/h</span></div></td>
+      <td class="num">${km(h.km)}</td>
     </tr>`).join('');
 }
 
 // 전국(ITS) 자료가 들어오면 제목·필터 이름을 바꾼다
 function applyScope(o) {
   const national = o.roads.some((r) => r.source === 'its' || r.source === 'ex');
-  const title = national ? '고속도로 정체 분석' : '수도권 고속도로 정체 분석';
-  $('.brand').textContent = title;
-  document.title = title;
   $('#sources').textContent = national
     ? (o.roads.some((r) => r.source === 'ex')
       ? '경기도교통정보센터(수도권 도시고속도로, 5분 간격), 한국도로공사 고속도로 공공데이터(전국 고속도로·돌발상황, 10분 간격)'
@@ -155,20 +152,20 @@ const evTime = (s) => {
 };
 const evRow = (e, withRoad) => `<tr${e.road_id ? ` class="clickable" data-id="${esc(e.road_id)}"` : ''}>
   <td><span class="ev ev-${e.kind === '사고' ? 'acc' : e.kind === '공사' ? 'cor' : 'etc'}">${esc(e.kind)}</span></td>
-  ${withRoad ? `<td>${esc(e.road_name || '–')}</td>` : ''}
-  <td>${esc(e.message || e.detail || '')}${e.lanes ? ` <span class="muted">(${esc(e.lanes)})</span>` : ''}</td>
+  <td>${withRoad ? `<strong>${esc(e.road_name || '–')}</strong>${e.detail ? ` <span class="muted">${esc(e.detail)}</span>` : ''}<br>` : ''}${esc(e.message || '')}${e.lanes ? ` <span class="muted">(${esc(e.lanes)})</span>` : ''}</td>
   <td class="num">${evTime(e.start_at)}</td></tr>`;
 
 async function loadEvents() {
   const sec = $('#events');
   let r;
   try { r = await getJSON('/api/events'); } catch { return; }
-  if (!r.ts) { sec.hidden = true; return; }
-  sec.hidden = false;
+  if (!r.ts) { $('#eventsNote').textContent = '사고·공사 자료 없음'; return; }
   const items = [...r.items].sort((a, b) => (a.kind === '사고' ? 0 : 1) - (b.kind === '사고' ? 0 : 1));
+  const nAcc = items.filter((e) => e.kind === '사고').length;
+  $('#evCount').textContent = nAcc ? `사고 ${nAcc}` : '';
   $('#eventsNote').textContent = `${hhmm(r.ts)} 기준, 사고 ${items.filter((e) => e.kind === '사고').length}건 · 공사 ${items.filter((e) => e.kind === '공사').length}건 · 전체 ${items.length}건`;
-  $('#eventTable tbody').innerHTML = items.slice(0, 30).map((e) => evRow(e, true)).join('')
-    || '<tr><td colspan="4" class="muted">진행 중인 사고·공사 없음</td></tr>';
+  $('#eventTable tbody').innerHTML = items.slice(0, 80).map((e) => evRow(e, true)).join('')
+    || '<tr><td colspan="3" class="muted">진행 중인 사고·공사 없음</td></tr>';
 }
 
 async function loadRoadEvents(roadId) {
@@ -185,9 +182,29 @@ async function loadRoadEvents(roadId) {
 // ── 상세 ──────────────────────────────────────────
 function selectRoad(id, dir = null, markName = null) {
   state.roadId = id; state.dir = dir; state.mark = markName;
+  showTab('roads');
+  $('#roadsView').hidden = true; $('#detailView').hidden = false;
+  $('.panel').scrollTop = 0;
   renderRoadList();
   loadDetail();
+  window.mapApi?.focusRoad(id, markName);
 }
+
+// ── 패널 탭 ───────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  document.body.dataset.tab = name;
+}
+document.querySelector('.ptabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (b) showTab(b.dataset.tab);
+});
+$('#backToList').addEventListener('click', () => {
+  $('#detailView').hidden = true; $('#roadsView').hidden = false;
+  state.roadId = null; renderRoadList();
+  window.mapApi?.focusRoad(null);
+});
 
 async function loadDetail() {
   try {
@@ -452,7 +469,7 @@ $('#roadList').addEventListener('click', (e) => {
 });
 $('#hotspots').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]');
-  if (tr) { selectRoad(tr.dataset.id, tr.dataset.dir || null); $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  if (tr) selectRoad(tr.dataset.id, tr.dataset.dir || null, tr.dataset.from || null);
 });
 document.querySelector('.seg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-rank]');
@@ -464,7 +481,7 @@ document.querySelector('.seg').addEventListener('click', (e) => {
 $('#refresh').addEventListener('click', loadOverview);
 $('#eventTable').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]');
-  if (tr) { selectRoad(tr.dataset.id); $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  if (tr) selectRoad(tr.dataset.id);
 });
 
 // ── 검색 ──────────────────────────────────────────
@@ -562,7 +579,7 @@ $('#searchResults').addEventListener('click', (e) => {
   if (!b) return;
   box.hidden = true;
   selectRoad(b.dataset.id, b.dataset.dir || null, b.dataset.mark || null);
-  $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
 });
 
 let rz, lastW = innerWidth;
@@ -573,138 +590,6 @@ addEventListener('resize', () => {
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderRoadList(); if (state.detail) renderDetail(); });
 
-// ── 경로 비교 ─────────────────────────────────────
-// 지점 자동완성: 입력할 때마다 /api/places (띄어쓰기·초성·오타 허용)
-function autocomplete(input, list) {
-  let seq = 0, t, items = [], active = -1;
-  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
-  const paint = () => {
-    list.innerHTML = items.map((p, i) => `<button type="button" role="option" data-i="${i}" class="${i === active ? 'active' : ''}">
-      <span class="t">${esc(p.name)}</span><span class="d">${esc(p.roads.slice(0, 3).join(', '))}${p.roads.length > 3 ? ` 외 ${p.roads.length - 3}` : ''}</span></button>`).join('')
-      || '<div class="msg">비슷한 지점 없음</div>';
-    list.hidden = false; input.setAttribute('aria-expanded', 'true');
-  };
-  const pick = (i) => { if (items[i]) input.value = items[i].name; close(); };
-  input.acClose = () => { clearTimeout(t); seq++; close(); };
-  input.addEventListener('input', () => {
-    clearTimeout(t);
-    const q = input.value.trim();
-    if (!q) { close(); return; }
-    t = setTimeout(async () => {
-      const my = ++seq;
-      try { items = await getJSON(`/api/places?q=${encodeURIComponent(q)}`); } catch { return; }
-      if (my !== seq) return;
-      active = -1; paint();
-    }, 160);
-  });
-  input.addEventListener('keydown', (e) => {
-    if (list.hidden || !items.length) return;
-    if (e.key === 'ArrowDown') { active = (active + 1) % items.length; paint(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { active = (active - 1 + items.length) % items.length; paint(); e.preventDefault(); }
-    else if (e.key === 'Enter' && active >= 0) { pick(active); e.preventDefault(); }
-    else if (e.key === 'Escape') close();
-  });
-  list.addEventListener('mousedown', (e) => { const b = e.target.closest('button[data-i]'); if (b) { e.preventDefault(); pick(Number(b.dataset.i)); } });
-  input.addEventListener('blur', () => setTimeout(close, 120));
-}
-autocomplete($('#rFrom'), $('#rFromList'));
-autocomplete($('#rTo'), $('#rToList'));
-$('#rSwap').addEventListener('click', () => { const a = $('#rFrom').value; $('#rFrom').value = $('#rTo').value; $('#rTo').value = a; });
-
-const routeState = { data: null, i: 0 };
-$('#routeForm').addEventListener('submit', (e) => { e.preventDefault(); findRoute(); });
-
-async function findRoute() {
-  const from = $('#rFrom').value.trim(), to = $('#rTo').value.trim();
-  const out = $('#routeResult');
-  $('#rFrom').acClose(); $('#rTo').acClose();
-  out.hidden = false;
-  if (!from || !to) { out.innerHTML = '<p class="muted">출발과 도착 지점을 모두 입력하세요.</p>'; return; }
-  out.innerHTML = '<p class="muted">경로 찾는 중…</p>';
-  let d;
-  try { d = await getJSON(`/api/route?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`); }
-  catch (err) { out.innerHTML = `<p class="muted">경로를 불러오지 못했습니다 (${esc(err.message)}).</p>`; return; }
-  routeState.data = d; routeState.i = 0;
-  if (d.from) $('#rFrom').value = d.from.name;
-  if (d.to) $('#rTo').value = d.to.name;
-  renderRoute();
-}
-
-// 입력을 다른 지점으로 해석했을 수 있으니 다른 후보도 고를 수 있게
-function candidateLine(label, cands, which) {
-  const others = (cands || []).slice(1, 5);
-  if (!others.length) return '';
-  return `<p class="cands">${label} 다른 후보: ${others.map((c) => `<button type="button" class="linkbtn" data-which="${which}" data-name="${esc(c.name)}">${esc(c.name)}</button>`).join(' ')}</p>`;
-}
-
-function renderRoute() {
-  const d = routeState.data, out = $('#routeResult');
-  if (d.error || !d.options.length) {
-    out.innerHTML = `<p class="route-error">${esc(d.error || '경로 없음')}</p>${candidateLine('출발', d.from_candidates, 'from')}${candidateLine('도착', d.to_candidates, 'to')}`;
-    return;
-  }
-  const o = d.options[routeState.i];
-  const rank = new Map((state.overview?.roads ?? []).map((r) => [r.road_id, r.rank]));
-  // 같은 도로를 두 번 지나도 사고는 한 번만 센다
-  const seenRoad = new Set();
-  const acc = o.legs.reduce((a, l) => (seenRoad.has(l.road_id) ? a : (seenRoad.add(l.road_id), a + l.events.accidents)), 0);
-  const shownEv = new Set();
-  const tabs = d.options.map((x, i) => `<button type="button" role="tab" aria-selected="${i === routeState.i}" data-i="${i}">
-      <span class="ot">${i === 0 ? '가장 빠름' : `대안 ${i}`}</span>
-      <span class="om">${fmt(x.minutes)}분</span>
-      <span class="od">${fmt(x.km, 0)}km${x.cong_km >= 0.5 ? ` · 정체 ${km(x.cong_km)}` : ''}</span>
-    </button>`).join('');
-  let why = '';
-  if (routeState.i > 0) {
-    const c = o.compare;
-    const parts = [`가장 빠른 경로보다 ${fmt(c.minutes)}분 더 걸림`];
-    if (c.km < -0.5) parts.push(`${km(-c.km)} 짧음`); else if (c.km > 0.5) parts.push(`${km(c.km)} 김`);
-    if (c.cong_km < -0.5) parts.push(`정체 ${km(-c.cong_km)} 적음`);
-    why = `<p class="why">${parts.join(', ')}</p>`;
-  } else if (d.options.length > 1) {
-    why = `<p class="why">다음 대안보다 ${fmt(d.options[1].minutes - o.minutes)}분 빠름</p>`;
-  }
-  out.innerHTML = `
-    <p class="route-head"><strong>${esc(d.from.name)}</strong><span class="arrow">→</span><strong>${esc(d.to.name)}</strong>
-      <span class="muted">${hhmm(d.ts)} 기준 현재 속도로 계산</span></p>
-    ${candidateLine('출발', d.from_candidates, 'from')}${candidateLine('도착', d.to_candidates, 'to')}
-    <div class="otabs" role="tablist" aria-label="경로 선택">${tabs}</div>
-    <div class="route-body">
-      <dl class="figures">
-        <div><dt>예상 소요</dt><dd>${fmt(o.minutes)}<small>분</small></dd><div class="note">원활 시 ${fmt(o.free_minutes)}분${o.delay_minutes >= 1 ? `, 정체로 +${fmt(o.delay_minutes)}분` : ''}</div></div>
-        <div><dt>거리</dt><dd>${fmt(o.km, 0)}<small>km</small></dd><div class="note">도로 ${o.legs.length}개</div></div>
-        <div><dt>정체 / 지체</dt><dd>${fmt(o.cong_km, 1)}<small> / ${fmt(o.slow_km, 1)}km</small></dd></div>
-        <div><dt>사고</dt><dd>${acc}<small>건</small></dd><div class="note">지나는 도로 기준</div></div>
-      </dl>
-      ${why}
-      <ol class="chain">${o.legs.map((l) => `<li>${mark(l.road_id, rank.get(l.road_id) ?? l.rank)}<span>${esc(l.road)}</span></li>`).join('')}</ol>
-      <div class="table-wrap"><table class="table legs">
-        <thead><tr><th>도로</th><th>구간</th><th class="num">거리</th><th class="num">소요</th><th class="num">평균 속도</th><th>상태</th></tr></thead>
-        <tbody>${o.legs.map((l) => `
-          <tr class="clickable" data-id="${esc(l.road_id)}">
-            <td><span class="road-cell">${mark(l.road_id, rank.get(l.road_id) ?? l.rank)}${esc(l.road)}</span></td>
-            <td><span class="place">${esc(l.from)}</span><span class="arrow">→</span><span class="place">${esc(l.to)}</span></td>
-            <td class="num">${km(l.km)}</td><td class="num">${fmt(l.minutes)}분</td><td class="num">${l.avg_spd != null ? `${fmt(l.avg_spd)}km/h` : '–'}</td>
-            <td class="leg-state">${bar(l.composition, 'mini-bar')}</td>
-          </tr>
-          ${(() => { const ev = shownEv.has(l.road_id) ? [] : l.events.top; shownEv.add(l.road_id); l._ev = ev; return ''; })()}
-          ${l.jams.length || l._ev.length ? `<tr class="leg-note"><td></td><td colspan="5">
-            ${l.jams.map((j) => `<div>${chip(j.grade)} ${esc(j.from)} → ${esc(j.to)} <span class="muted">${km(j.km)}, ${fmt(j.avg_spd)}km/h</span></div>`).join('')}
-            ${l._ev.map((e) => `<div><span class="ev ev-acc">사고</span> ${esc(e.message || '')}</div>`).join('')}
-          </td></tr>` : ''}`).join('')}
-        </tbody></table></div>
-      <p class="source-note">각 구간의 지금 속도로 계산한 값이며, 다른 도로로 갈아탈 때마다 2분을 더함. 행을 누르면 해당 도로 상세로 이동.</p>
-    </div>`;
-}
-
-$('#routeResult').addEventListener('click', (e) => {
-  const tab = e.target.closest('.otabs button[data-i]');
-  if (tab) { routeState.i = Number(tab.dataset.i); renderRoute(); return; }
-  const cand = e.target.closest('button[data-which]');
-  if (cand) { $(cand.dataset.which === 'from' ? '#rFrom' : '#rTo').value = cand.dataset.name; findRoute(); return; }
-  const tr = e.target.closest('tr[data-id]');
-  if (tr) { selectRoad(tr.dataset.id); $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-});
 
 loadOverview();
 setInterval(loadOverview, 60000);

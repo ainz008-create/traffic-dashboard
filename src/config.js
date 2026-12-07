@@ -66,7 +66,14 @@ config.ex = {
   base: env('EX_API_BASE', 'https://data.ex.co.kr/openapi').replace(/\/$/, ''),
   intervalMin: Math.max(5, Number(env('EX_INTERVAL_MIN', '10'))), // 응답이 커서 기본 10분
 };
-if (config.ex.key) config.its.key = ''; // 둘 다 있으면 도로공사만 사용
+if (config.ex.key) config.its.key = '';
+
+// 카카오 (지도 표시 JavaScript 키 + 장소 검색·길찾기 REST 키). REST 키는 서버에만 둔다
+config.kakao = {
+  jsKey: env('KAKAO_JS_KEY'),
+  restKey: env('KAKAO_REST_KEY'),
+  geocodePerRun: Number(env('KAKAO_GEOCODE_PER_RUN', '120')), // 수집 1회마다 좌표를 찾을 IC·JC 수
+}; // 둘 다 있으면 도로공사만 사용
 
 // 전국 고속도로 소스(도로공사·ITS)가 켜지면 경기도 API 는 도시고속도로(102)만 5분마다 수집 → 같은 도로가 두 번 나오지 않음
 if ((config.ex.key || config.its.key) && config.mode !== 'demo' && env('GG_KEEP_HIGHWAYS') !== '1') config.gg.ranks = ['102'];

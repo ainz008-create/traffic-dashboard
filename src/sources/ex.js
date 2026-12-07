@@ -139,6 +139,12 @@ const upsertEvent = db.prepare(`INSERT INTO events (id, type, detail, road_name,
   ON CONFLICT(id) DO UPDATE SET detail = excluded.detail, lanes = excluded.lanes, message = excluded.message,
     end_at = excluded.end_at, last_seen = excluded.last_seen`);
 
+// 좌표: 응답의 latitude 와 altitude(실제로는 경도) 를 쓰고, 대한민국 범위를 벗어나면 버림
+function coords(e) {
+  let lat = num(e.latitude ?? e.yValue ?? e.coordY), lng = num(e.altitude ?? e.longitude ?? e.xValue ?? e.coordX);
+  if (lat > 100 && lng < 100) [lat, lng] = [lng, lat];
+  return lat >= 33 && lat <= 39 && lng >= 124 && lng <= 132 ? [lng, lat] : [null, null];
+}
 const pick = (o, re) => { for (const [k, v] of Object.entries(o)) if (re.test(k) && v != null && String(v).trim()) return String(v).trim(); return null; };
 
 async function fetchEvents() {
@@ -161,7 +167,7 @@ async function fetchEvents() {
     const road = pick(e, /^(roadNM|routeN(ame|m))$/i);
     const id = ['ex', e.accDate, e.accHour, e.accTypeCode, road, e.startEndTypeCode, message].join('|');
     upsertEvent.run(id, e.accType || null, e.startEndTypeCode || null, road ? roadName(road) : null,
-      (pick(e, /^(nosunNM|routeNo)$/i) || '').padStart(4, '0') || null, null, num(e.xValue ?? e.coordX), num(e.yValue ?? e.coordY),
+      (pick(e, /^(nosunNM|routeNo)$/i) || '').padStart(4, '0') || null, null, ...coords(e),
       lanes.length ? `${lanes.join('·')}차로 통제` : null, message,
       date && e.accHour ? `${date} ${e.accHour}` : date || null, null, t, t);
     n++;

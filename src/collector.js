@@ -143,6 +143,8 @@ async function collect() {
     }
     console.log(`[수집기] ${new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} 링크 ${rows.length}건 저장`);
     if (Math.random() < 0.02) prune(config.retentionDays);
+    // 지도용: 아직 좌표가 없는 IC·JC 를 조금씩 찾는다 (카카오 키가 있을 때)
+    require('./kakao').geocodePending(require('./analysis')).catch((e) => console.warn('[카카오] 좌표 찾기 오류:', e.message));
   } catch (e) {
     status.lastError = e.message;
     console.error('[수집기] 오류:', e);

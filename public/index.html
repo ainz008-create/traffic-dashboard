@@ -2,103 +2,127 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>수도권 고속도로 정체 분석</title>
-  <meta name="description" content="서울·경기 고속도로와 도시고속도로의 지금 정체 상황, 평소와의 차이, 3시간 예측">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>고속도로 정체 지도</title>
+  <meta name="description" content="전국 고속도로·수도권 도시고속도로의 지금 정체 상황을 지도에서 보고, 출발지와 목적지 사이 경로를 비교">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=9">
+  <link rel="stylesheet" href="/style.css?v=10">
 </head>
-<body>
+<body class="mapapp">
   <header class="masthead">
     <div class="bar">
-      <a class="brand" href="/">수도권 고속도로 정체 분석</a>
+      <a class="brand" href="/">고속도로 정체 지도</a>
+      <div class="search" role="search">
+        <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="roadQ" type="search" placeholder="도로, IC·JC 검색 (띄어쓰기·초성·오타 허용)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
+        <div id="searchResults" class="search-results" hidden></div>
+      </div>
       <div class="meta">
         <span id="modeBadge" class="demo" hidden>데모 데이터</span>
         <span id="updated">불러오는 중…</span>
         <button id="refresh" class="btn" type="button">새로고침</button>
       </div>
     </div>
-    <div class="search" role="search">
-      <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="roadQ" type="search" placeholder="도로명, IC·JC 검색 (띄어쓰기·초성·오타 허용, 예: 경부, ㅍㄱ, 판교 분기점)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
-      <div id="searchResults" class="search-results" hidden></div>
-    </div>
   </header>
 
-  <main>
-    <section class="route" aria-labelledby="routeTitle">
-      <h2 id="routeTitle">경로 비교</h2>
-      <form id="routeForm" class="route-form" autocomplete="off">
-        <div class="rf-field">
-          <label for="rFrom">출발</label>
-          <input id="rFrom" type="text" placeholder="IC·JC·요금소 (예: 서울TG)" role="combobox" aria-expanded="false" aria-controls="rFromList">
-          <div id="rFromList" class="ac" role="listbox" hidden></div>
-        </div>
-        <button type="button" id="rSwap" class="swap" title="출발·도착 바꾸기" aria-label="출발과 도착 바꾸기">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4 3 7l3 3M3 7h11M14 16l3-3-3-3M17 13H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <div class="rf-field">
-          <label for="rTo">도착</label>
-          <input id="rTo" type="text" placeholder="IC·JC·요금소 (예: 천안IC)" role="combobox" aria-expanded="false" aria-controls="rToList">
-          <div id="rToList" class="ac" role="listbox" hidden></div>
-        </div>
-        <button type="submit" class="btn primary">경로 비교</button>
-      </form>
-      <div id="routeResult" class="route-result" aria-live="polite" hidden></div>
-    </section>
+  <div class="app">
+    <aside class="panel" aria-label="정보 패널">
+      <nav class="ptabs" role="tablist" aria-label="패널">
+        <button type="button" role="tab" data-tab="route" aria-selected="true">길찾기</button>
+        <button type="button" role="tab" data-tab="roads" aria-selected="false">도로 현황</button>
+        <button type="button" role="tab" data-tab="events" aria-selected="false">사고·공사 <span id="evCount" class="count"></span></button>
+      </nav>
 
-    <section class="headline" id="headline" aria-live="polite"></section>
-
-    <div class="layout">
-      <aside class="roads" aria-label="도로 목록">
-        <div class="roads-head">
-          <h2>도로별 혼잡 순위</h2>
-          <div class="seg" role="tablist" aria-label="도로 종류">
-            <button type="button" class="on" data-rank="all">전체</button>
-            <button type="button" data-rank="101">고속도로</button>
-            <button type="button" data-rank="102">도시고속도로</button>
+      <!-- 길찾기 -->
+      <section class="pane" data-pane="route">
+        <form id="routeForm" class="route-form" autocomplete="off">
+          <div class="rf-field">
+            <label for="rFrom">출발</label>
+            <input id="rFrom" type="text" placeholder="주소, 장소, IC 이름" role="combobox" aria-expanded="false" aria-controls="rFromList">
+            <div id="rFromList" class="ac" role="listbox" hidden></div>
           </div>
-        </div>
-        <p id="filterNote" class="filter-note" hidden></p>
-        <ol id="roadList" class="road-list"></ol>
-      </aside>
-
-      <section class="detail" id="detail" aria-live="polite">
-        <p class="empty">도로를 선택하세요.</p>
+          <div class="rf-field">
+            <label for="rTo">도착</label>
+            <input id="rTo" type="text" placeholder="주소, 장소, IC 이름" role="combobox" aria-expanded="false" aria-controls="rToList">
+            <div id="rToList" class="ac" role="listbox" hidden></div>
+          </div>
+          <div class="rf-actions">
+            <button type="button" id="rSwap" class="btn">출발·도착 바꾸기</button>
+            <button type="button" id="rHere" class="btn">내 위치에서 출발</button>
+            <button type="submit" class="btn primary">길찾기</button>
+          </div>
+          <p class="rf-hint">지도에서 오른쪽 클릭으로도 출발·도착을 정할 수 있음</p>
+        </form>
+        <div id="routeResult" class="route-result" aria-live="polite"></div>
       </section>
-    </div>
 
-    <section class="hot">
-      <h2>주요 정체 구간</h2>
-      <p class="hint">이어진 지체·정체 구간을 하나로 묶음, 길이와 심각도 순 (행 선택 시 해당 도로로 이동)</p>
-      <div class="table-wrap">
-        <table class="table" id="hotspots">
-          <thead><tr><th>상태</th><th>도로</th><th>구간</th><th class="num">길이</th><th class="num">평균 속도</th></tr></thead>
-          <tbody></tbody>
-        </table>
+      <!-- 도로 현황 -->
+      <section class="pane" data-pane="roads" hidden>
+        <div id="roadsView">
+          <section class="headline" id="headline" aria-live="polite"></section>
+          <div class="roads-head">
+            <h2>도로별 혼잡 순위</h2>
+            <div class="seg" role="tablist" aria-label="도로 종류">
+              <button type="button" class="on" data-rank="all">전체</button>
+              <button type="button" data-rank="101">고속도로</button>
+              <button type="button" data-rank="102">도시고속도로</button>
+            </div>
+          </div>
+          <p id="filterNote" class="filter-note" hidden></p>
+          <ol id="roadList" class="road-list"></ol>
+
+          <section class="hot">
+            <h2>주요 정체 구간</h2>
+            <p class="hint">이어진 지체·정체 구간을 하나로 묶음 (행을 누르면 지도에서 보기)</p>
+            <div class="table-wrap">
+              <table class="table" id="hotspots">
+                <thead><tr><th>상태</th><th>도로·구간</th><th class="num">길이</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <div id="detailView" hidden>
+          <button type="button" id="backToList" class="back">도로 목록</button>
+          <section class="detail" id="detail" aria-live="polite"></section>
+        </div>
+      </section>
+
+      <!-- 사고·공사 -->
+      <section class="pane" data-pane="events" hidden>
+        <section class="hot" id="events">
+          <p class="hint" id="eventsNote"></p>
+          <div class="table-wrap">
+            <table class="table" id="eventTable">
+              <thead><tr><th>종류</th><th>도로·내용</th><th class="num">시작</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <p>자료: <span id="sources">경기도교통정보센터 오픈 API</span>. 지도·장소 검색·길찾기: 카카오.</p>
+        <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만.</p>
+        <p>예측: 요일유형(평일·토·일)별 15분 단위 평균 속도에 현재 편차를 더하고, 편차는 1시간마다 절반으로 줄어든다고 가정.</p>
+      </footer>
+    </aside>
+
+    <section class="mapwrap" aria-label="지도">
+      <div id="map" class="map"></div>
+      <div class="map-legend" aria-hidden="true">
+        <span><i class="lg g1"></i>원활</span><span><i class="lg g2"></i>지체</span><span><i class="lg g3"></i>정체</span>
       </div>
-    </section>
-
-    <section class="hot" id="events" hidden>
-      <h2>사고·공사</h2>
-      <p class="hint" id="eventsNote"></p>
-      <div class="table-wrap">
-        <table class="table" id="eventTable">
-          <thead><tr><th>종류</th><th>도로</th><th>내용</th><th class="num">시작</th></tr></thead>
-          <tbody></tbody>
-        </table>
+      <div class="map-tools">
+        <label><input type="checkbox" id="layerTraffic" checked> 정체</label>
+        <label><input type="checkbox" id="layerEvents" checked> 사고·공사</label>
       </div>
+      <p id="mapMsg" class="map-msg" hidden></p>
     </section>
-  </main>
-
-  <footer class="foot">
-    <p>자료: <span id="sources">경기도교통정보센터 오픈 API (5분 간격 수집)</span></p>
-    <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만. 경기도 자료는 제공 혼잡등급 사용, IC 내부 연결로 제외. 전국 고속도로 자료는 속도로 판정.</p>
-    <p>용어: 도로(예: 경부고속도로) 안에 여러 구간(예: 판교JC → 양재IC)이 있고, 구간의 시작·끝을 지점이라 함. IC·JC가 아닌 지점은 번지수, 행정구역 경계 등 국가 표준 지점 이름으로 표시됨.</p>
-    <p>예측: 요일유형(평일·토·일)별 15분 단위 평균 속도에 현재 편차를 더하고, 편차는 1시간마다 절반으로 감소한다고 가정.</p>
-  </footer>
+  </div>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=10"></script>
+  <script src="/app.js?v=11"></script>
+  <script src="/map.js?v=1"></script>
 </body>
 </html>
