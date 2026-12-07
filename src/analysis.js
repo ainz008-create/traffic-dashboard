@@ -339,14 +339,18 @@ function roadDetail(roadId) {
 
 // ── 검색: 도로명 + IC·JC 등 지점 이름 ─────────────────
 // 공백을 무시하고 비교 ("수도권제1순환" = "수도권 제1순환")
-const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+// 띄어쓰기·초성·오타·나들목/분기점 같은 다른 표현도 찾는다 (src/fuzzy.js)
+const fuzzy = require('./fuzzy');
 
 function search(q) {
-  const nq = norm(q);
-  if (!nq) return { roads: [], places: [] };
+  const p = fuzzy.prepare(q);
+  if (!p.c) return { roads: [], places: [] };
   const ov = overview();
-  const roads = ov.roads.filter((r) => norm(r.name).includes(nq))
-    .map((r) => ({ road_id: r.road_id, name: r.name, rank_label: r.rank_label, index: r.index, cong_km: r.cong_km, avg_spd: r.avg_spd }));
+  const roads = ov.roads.map((r) => ({ r, s: fuzzy.score(p, r.name) })).filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || b.r.index - a.r.index).slice(0, 8)
+    .map(({ r, s }) => ({ road_id: r.road_id, name: r.name, rank_label: r.rank_label, index: r.index, cong_km: r.cong_km, avg_spd: r.avg_spd, score: s }));
+  const scoreCache = new Map();
+  const nodeScore = (name) => { if (!scoreCache.has(name)) scoreCache.set(name, fuzzy.score(p, name)); return scoreCache.get(name); };
 
   // 지점: 도로마다 같은 이름의 지점을 하나로 묶고, 그 지점을 지나는(나가거나 들어오는) 링크 상태를 요약
   const places = [];
@@ -357,9 +361,9 @@ function search(q) {
     const byNode = new Map();
     for (const l of states) {
       for (const node of [l.start_name, l.end_name]) {
-        if (!node || !norm(node).includes(nq)) continue;
+        if (!node || !nodeScore(node)) continue;
         const key = ordered ? `${l.dir}|${node}` : node;
-        if (!byNode.has(key)) byNode.set(key, { node, dir: l.dir, links: [] });
+        if (!byNode.has(key)) byNode.set(key, { node, dir: l.dir, links: [], score: nodeScore(node) });
         byNode.get(key).links.push(l);
       }
     }
@@ -367,13 +371,13 @@ function search(q) {
       const worst = Math.max(...g.links.map((l) => l.grade));
       const spds = g.links.filter((l) => l.spd > 0).map((l) => l.spd);
       places.push({
-        road_id: r.road_id, road: r.name, dir: ordered ? g.dir : null, dir_label: ordered ? labels[g.dir] : null, node: g.node,
+        road_id: r.road_id, road: r.name, dir: ordered ? g.dir : null, dir_label: ordered ? labels[g.dir] : null, node: g.node, score: g.score,
         links: g.links.length, grade: worst, grade_label: GRADE_LABEL[worst],
         min_spd: spds.length ? Math.min(...spds) : null, max_spd: spds.length ? Math.max(...spds) : null,
       });
     }
   }
-  places.sort((a, b) => (norm(a.node) === nq ? 0 : 1) - (norm(b.node) === nq ? 0 : 1) || a.node.localeCompare(b.node, 'ko') || a.road.localeCompare(b.road, 'ko'));
+  places.sort((a, b) => b.score - a.score || a.node.localeCompare(b.node, 'ko') || a.road.localeCompare(b.road, 'ko'));
   return { roads, places: places.slice(0, 30) };
 }
 
@@ -432,4 +436,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { overview, roadDetail, search, placeDetail, events };
+module.exports = { overview, roadDetail, search, placeDetail, events, linkStates };

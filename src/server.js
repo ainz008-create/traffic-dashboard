@@ -6,6 +6,7 @@ const zlib = require('node:zlib');
 const config = require('./config');
 const collector = require('./collector');
 const analysis = require('./analysis');
+const route = require('./route');
 const { getMeta } = require('./db');
 
 const PUBLIC = path.join(config.root, 'public');
@@ -37,6 +38,12 @@ const server = http.createServer((req, res) => {
       const d = analysis.placeDetail(url.searchParams.get('road') || '', url.searchParams.get('node') || '');
       return d ? json(req, res, 200, d) : json(req, res, 404, { error: '지점을 찾을 수 없습니다' });
     }
+    if (url.pathname === '/api/route') {
+      const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
+      if (!from.trim() || !to.trim()) return json(req, res, 400, { error: '출발지와 도착지를 입력하세요' });
+      return json(req, res, 200, route.route(analysis, from, to));
+    }
+    if (url.pathname === '/api/places') return json(req, res, 200, route.places(analysis, url.searchParams.get('q') || ''));
     if (url.pathname === '/api/events') return json(req, res, 200, analysis.events(url.searchParams.get('road') || ''));
     if (url.pathname === '/api/status') {
       return json(req, res, 200, {

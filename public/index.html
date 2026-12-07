@@ -6,7 +6,7 @@
   <title>수도권 고속도로 정체 분석</title>
   <meta name="description" content="서울·경기 고속도로와 도시고속도로의 지금 정체 상황, 평소와의 차이, 3시간 예측">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=8">
+  <link rel="stylesheet" href="/style.css?v=9">
 </head>
 <body>
   <header class="masthead">
@@ -20,12 +20,33 @@
     </div>
     <div class="search" role="search">
       <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="roadQ" type="search" placeholder="도로명, IC·JC 검색 (예: 경부, 판교JC)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
+      <input id="roadQ" type="search" placeholder="도로명, IC·JC 검색 (띄어쓰기·초성·오타 허용, 예: 경부, ㅍㄱ, 판교 분기점)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
       <div id="searchResults" class="search-results" hidden></div>
     </div>
   </header>
 
   <main>
+    <section class="route" aria-labelledby="routeTitle">
+      <h2 id="routeTitle">경로 비교</h2>
+      <form id="routeForm" class="route-form" autocomplete="off">
+        <div class="rf-field">
+          <label for="rFrom">출발</label>
+          <input id="rFrom" type="text" placeholder="IC·JC·요금소 (예: 서울TG)" role="combobox" aria-expanded="false" aria-controls="rFromList">
+          <div id="rFromList" class="ac" role="listbox" hidden></div>
+        </div>
+        <button type="button" id="rSwap" class="swap" title="출발·도착 바꾸기" aria-label="출발과 도착 바꾸기">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4 3 7l3 3M3 7h11M14 16l3-3-3-3M17 13H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="rf-field">
+          <label for="rTo">도착</label>
+          <input id="rTo" type="text" placeholder="IC·JC·요금소 (예: 천안IC)" role="combobox" aria-expanded="false" aria-controls="rToList">
+          <div id="rToList" class="ac" role="listbox" hidden></div>
+        </div>
+        <button type="submit" class="btn primary">경로 비교</button>
+      </form>
+      <div id="routeResult" class="route-result" aria-live="polite" hidden></div>
+    </section>
+
     <section class="headline" id="headline" aria-live="polite"></section>
 
     <div class="layout">
@@ -78,6 +99,6 @@
   </footer>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>

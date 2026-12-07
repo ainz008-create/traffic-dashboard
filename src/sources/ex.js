@@ -102,6 +102,32 @@ async function fetchTraffic() {
       grade: gradeFromSpeed(spd, '101'),
     });
   }
+  // 콘존 이름 "A-B" 는 진행 방향 순서로 본다.
+  //  1) 양방향 이름이 똑같이 적혀 있으면(방향 구분 없는 이름) S 방향 이름을 뒤집는다
+  //  2) 순번(seq) 순서가 이름 순서와 반대로 이어지면 순번을 뒤집어 구간 띠가 진행 방향을 따르게 한다
+  const groups = new Map();
+  for (const r of rows) {
+    const k = `${r.road_id}|${r.dir}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const pairKey = (r) => `${r.start_name}>${r.end_name}`;
+  for (const [k, list] of groups) {
+    const [roadId, dir] = k.split('|');
+    if (dir !== 'S' || !groups.has(`${roadId}|E`)) continue;
+    const ePairs = new Set(groups.get(`${roadId}|E`).map(pairKey));
+    const same = list.filter((r) => ePairs.has(pairKey(r))).length;
+    if (same > list.length / 2) for (const r of list) [r.start_name, r.end_name] = [r.end_name, r.start_name];
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => a.seq - b.seq);
+    let fwd = 0, back = 0;
+    for (let i = 1; i < list.length; i++) {
+      if (list[i - 1].end_name && list[i - 1].end_name === list[i].start_name) fwd++;
+      if (list[i - 1].start_name && list[i - 1].start_name === list[i].end_name) back++;
+    }
+    if (back > fwd) for (const r of list) r.seq = 100000 - r.seq;
+  }
   console.log(`[도로공사] 검지기 ${items.length}건 → 콘존 ${zones.size}개, 노선 ${roads.size}개`);
   rows.roads = [...roads.values()];
   return rows;
