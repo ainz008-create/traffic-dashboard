@@ -6,10 +6,7 @@ const fuzzy = require('./fuzzy');
 const { db } = require('./db');
 
 const round = (v, d = 1) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
-const kmBetween = (a, b) => {
-  const dy = (a.lat - b.lat) * 111, dx = (a.lng - b.lng) * 88;
-  return Math.sqrt(dx * dx + dy * dy);
-};
+const { kmBetween } = require('./insights');
 
 let segCache = null;
 function segments(analysis) {
@@ -101,12 +98,27 @@ function summarizeRoute(route, ourByName, analysis) {
     }
     return o;
   });
+  // 경로 위 첫 번째 큰 막힘(지체·정체가 2km 이상 이어지는 곳)과, 거기까지의 거리·시간
+  let jam = null, dAcc = 0, tAcc = 0, run = null;
+  for (const rd of roads) {
+    const g = kakao.GRADE[rd.traffic_state] ?? 0;
+    const v = rd.vertexes || [];
+    if (g >= 2) {
+      if (!run) run = { d0: dAcc, t0: tAcc, m: 0, sec: 0, start: v.length >= 2 ? { lat: v[1], lng: v[0] } : null };
+      run.m += rd.distance; run.sec += rd.duration;
+    } else if (run) { if (run.m >= 2000) { jam = run; break; } run = null; }
+    dAcc += rd.distance; tAcc += rd.duration;
+  }
+  if (!jam && run && run.m >= 2000) jam = run;
+  // 휴게소 찾을 때 쓸 경로 위 점들 (누적 거리와 좌표)
+  const marks = [];
+  { let d = 0; for (const rd of roads) { const v = rd.vertexes || []; if (v.length >= 2) marks.push({ d, lat: v[1], lng: v[0] }); d += rd.distance; } }
   const sum = route.summary;
   const jamKm = outLegs.reduce((a, l) => a + (l.composition.jam || 0), 0);
   const slowKm = outLegs.reduce((a, l) => a + (l.composition.slow || 0), 0);
   return {
     minutes: Math.round(sum.duration / 60), km: round(sum.distance / 1000), toll: sum.fare?.toll ?? null,
-    jam_km: round(jamKm), slow_km: round(slowKm), lines, legs: outLegs, secByLeg: main.map((l) => ({ sec: l.sec, our: l.our })),
+    jam_km: round(jamKm), slow_km: round(slowKm), lines, legs: outLegs, secByLeg: main.map((l) => ({ sec: l.sec, our: l.our })), jam, marks,
   };
 }
 
@@ -147,6 +159,48 @@ function departures(analysis, opt) {
   return { options: opts, message: best.after_min === 0 ? '지금 출발이 가장 빠름' : `${best.after_min}분 뒤 출발 시 약 ${opts[0].minutes - best.minutes}분 단축 예상` };
 }
 
+// 경로 근처(1.5km)에 있는 이상 정체·확산 중인 정체
+function warningsOnRoute(ins, o) {
+  const pts = o.marks;
+  const near = (p) => p && pts.some((m) => Math.abs(m.lat - p[0]) < 0.03 && Math.abs(m.lng - p[1]) < 0.04 && kmBetween(m, { lat: p[0], lng: p[1] }) <= 1.5);
+  return ins.items.filter((i) => (i.kind === 'anomaly' || i.spread?.state === 'spreading') && (near(i.a) || near(i.b))).slice(0, 3)
+    .map((i) => ({ road: i.road, road_id: i.road_id, from: i.from, to: i.to, km: i.km, kind: i.kind, cur_spd: i.cur_spd, usual_spd: i.usual_spd, eta: i.eta, spread: i.spread, cause: i.cause }));
+}
+
+// 쉬어가기 추천: 경로 앞 정체가 도착 무렵에도 안 풀릴 전망이면, 그 앞 휴게소에서 쉬었다 가도 도착 시각이 거의 같은지 계산
+async function restAdvice(ins, o) {
+  const jam = o.jam;
+  if (!jam || !jam.start) return null;
+  // 이 정체가 이 사이트가 분석한 구간인지 (구간 양 끝 4km 안)
+  const match = ins.items.filter((i) => i.eta && [i.a, i.b].some((p) => p && kmBetween(jam.start, { lat: p[0], lng: p[1] }) <= 4))
+    .sort((x, y) => y.km - x.km)[0];
+  const reachMin = Math.round(jam.t0 / 60);
+  const base = { jam: { km: round(jam.m / 1000), reach_min: reachMin, minutes: Math.round(jam.sec / 60) }, match: match ? { road: match.road, from: match.from, to: match.to, kind: match.kind, eta: match.eta, spread: match.spread } : null };
+  if (!match) return { type: 'unknown', ...base };
+  const etaMin = match.eta.minutes ?? 240;
+  const wait = etaMin - reachMin;
+  if (wait < 10) return { type: 'clears', ...base };
+  // 정체 시작 8km 전 지점 근처 휴게소
+  const target = Math.max(2000, jam.d0 - 8000);
+  const p = o.marks.reduce((a, m) => (Math.abs(m.d - target) < Math.abs(a.d - target) ? m : a), o.marks[0]);
+  if (!p || jam.d0 < 3000 || !kakao.enabled()) return { type: 'wait', wait_min: wait, ...base };
+  const found = (await kakao.keyword('휴게소', { x: p.lng, y: p.lat, radius: 15000, size: 10 }))
+    .filter((d) => /휴게소/.test(d.name) && /휴게소/.test(d.category + d.name))
+    .map((d) => ({ ...d, off: Math.min(...o.marks.map((m) => kmBetween(m, d))) }))
+    .filter((d) => d.off <= 1.5 && d.off < 99)
+    .sort((a, b) => a.off - b.off)[0];
+  if (!found) return { type: 'wait', wait_min: wait, ...base };
+  const rest = Math.min(60, Math.round(wait / 5) * 5);
+  const freeSec = (jam.m / 1000 / 90) * 3600;
+  const delay = Math.max(0, jam.sec - freeSec) / 60;
+  const saved = delay * Math.min(1, rest / wait);
+  const arriveRest = Math.round(o.minutes - saved + rest);
+  return {
+    type: arriveRest - o.minutes <= 12 ? 'rest' : 'wait', wait_min: wait, ...base,
+    rest: { name: found.name, lat: found.lat, lng: found.lng, minutes: rest, arrive_now_min: o.minutes, arrive_rest_min: arriveRest, saved_min: Math.round(saved) },
+  };
+}
+
 async function directions(analysis, from, to) {
   const ov = analysis.overview();
   const ourByName = new Map(ov.roads.map((r) => [normRoad(r.name), r]));
@@ -160,11 +214,14 @@ async function directions(analysis, from, to) {
   }
   const options = routes.slice(0, 3).map((r) => summarizeRoute(r, ourByName, analysis))
     .sort((a, b) => a.minutes - b.minutes);
-  options.forEach((o, i) => {
+  const ins = require('./insights').insights(analysis);
+  for (const [i, o] of options.entries()) {
     o.label = i === 0 ? '가장 빠름' : `대안 ${i}`;
     o.departures = departures(analysis, o);
-    delete o.secByLeg;
-  });
+    o.warnings = warningsOnRoute(ins, o);
+    try { o.advice = await restAdvice(ins, o); } catch (e) { console.warn('[휴게소]', e.message); o.advice = null; }
+    delete o.secByLeg; delete o.jam; delete o.marks;
+  }
   return { ts: ov.updated_ts, options };
 }
 

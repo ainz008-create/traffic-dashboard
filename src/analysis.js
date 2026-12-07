@@ -145,7 +145,9 @@ function finishSection(chain) {
   const last = chain[chain.length - 1];
   const to = last.end_name || last.start_name || [...chain].reverse().find((l) => l.end_name)?.end_name || UNNAMED;
   const g = jam >= km / 2 ? 3 : 2;
-  return { from, to, km: round(km), avg_spd: travel > 0 ? round(km / (travel / 60), 0) : null, grade: g, grade_label: GRADE_LABEL[g], links: chain.length };
+  const sec = { from, to, km: round(km), avg_spd: travel > 0 ? round(km / (travel / 60), 0) : null, grade: g, grade_label: GRADE_LABEL[g], links: chain.length };
+  Object.defineProperty(sec, 'chain', { value: chain, enumerable: false }); // 분석용 (JSON 에는 안 나감)
+  return sec;
 }
 
 // 순서 있는 자료: 같은 방향의 연속된 지체·정체 링크
@@ -436,4 +438,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { overview, roadDetail, search, placeDetail, events, linkStates };
+module.exports = { overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };

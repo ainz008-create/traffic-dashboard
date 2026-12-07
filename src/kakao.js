@@ -24,9 +24,10 @@ async function kget(url, timeoutMs = 15000) {
 }
 
 // ── 장소 검색 ───────────────────────────────────────
-async function keyword(query, { size = 10, x, y } = {}) {
+async function keyword(query, { size = 10, x, y, radius } = {}) {
   const qs = new URLSearchParams({ query, size: String(size) });
-  if (x && y) { qs.set('x', x); qs.set('y', y); qs.set('sort', 'accuracy'); }
+  if (x && y) { qs.set('x', x); qs.set('y', y); qs.set('sort', radius ? 'distance' : 'accuracy'); }
+  if (radius) qs.set('radius', String(Math.min(20000, radius)));
   const j = await kget(`${LOCAL}/v2/local/search/keyword.json?${qs}`);
   return (j.documents || []).map((d) => ({
     id: d.id, name: d.place_name, category: d.category_name || '', address: d.road_address_name || d.address_name || '',

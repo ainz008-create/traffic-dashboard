@@ -195,6 +195,7 @@ function showTab(name) {
   document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
   document.body.dataset.tab = name;
+  if (name === 'insights') window.mapApi?.showInsights?.();
 }
 document.querySelector('.ptabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
@@ -471,11 +472,11 @@ $('#hotspots').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]');
   if (tr) selectRoad(tr.dataset.id, tr.dataset.dir || null, tr.dataset.from || null);
 });
-document.querySelector('.seg').addEventListener('click', (e) => {
+document.querySelector('#roadsView .seg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-rank]');
   if (!b) return;
   state.rank = b.dataset.rank;
-  document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('#roadsView .seg button').forEach((x) => x.classList.toggle('on', x === b));
   renderRoadList();
 });
 $('#refresh').addEventListener('click', loadOverview);

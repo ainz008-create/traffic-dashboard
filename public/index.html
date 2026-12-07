@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>고속도로 정체 지도</title>
-  <meta name="description" content="전국 고속도로·수도권 도시고속도로의 지금 정체 상황을 지도에서 보고, 출발지와 목적지 사이 경로를 비교">
+  <title>고속도로 이상 정체 탐지</title>
+  <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=10">
+  <link rel="stylesheet" href="/style.css?v=11">
 </head>
 <body class="mapapp">
   <header class="masthead">
     <div class="bar">
-      <a class="brand" href="/">고속도로 정체 지도</a>
+      <a class="brand" href="/">고속도로 이상 정체 탐지</a>
       <div class="search" role="search">
         <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="roadQ" type="search" placeholder="도로, IC·JC 검색 (띄어쓰기·초성·오타 허용)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
@@ -28,13 +28,27 @@
   <div class="app">
     <aside class="panel" aria-label="정보 패널">
       <nav class="ptabs" role="tablist" aria-label="패널">
-        <button type="button" role="tab" data-tab="route" aria-selected="true">길찾기</button>
+        <button type="button" role="tab" data-tab="insights" aria-selected="true">이상 정체 <span id="insCount" class="count"></span></button>
+        <button type="button" role="tab" data-tab="route" aria-selected="false">길찾기</button>
         <button type="button" role="tab" data-tab="roads" aria-selected="false">도로 현황</button>
         <button type="button" role="tab" data-tab="events" aria-selected="false">사고·공사 <span id="evCount" class="count"></span></button>
       </nav>
 
+      <!-- 이상 정체 -->
+      <section class="pane" data-pane="insights">
+        <p class="ins-lead">평소 같은 요일·시간대와 비교해 <strong>유독 막히는 곳</strong>을 찾고, 원인과 확산·해소 시각을 예측함</p>
+        <div id="insSummary" class="ins-summary"></div>
+        <div class="seg ins-filter" role="tablist" aria-label="정체 종류">
+          <button type="button" class="on" data-kind="all">전체</button>
+          <button type="button" data-kind="anomaly">평소와 다름</button>
+          <button type="button" data-kind="spreading">번지는 중</button>
+          <button type="button" data-kind="recurring">상습</button>
+        </div>
+        <ol id="insList" class="ins-list"></ol>
+      </section>
+
       <!-- 길찾기 -->
-      <section class="pane" data-pane="route">
+      <section class="pane" data-pane="route" hidden>
         <form id="routeForm" class="route-form" autocomplete="off">
           <div class="rf-field">
             <label for="rFrom">출발</label>
@@ -104,7 +118,8 @@
       <footer class="foot">
         <p>자료: <span id="sources">경기도교통정보센터 오픈 API</span>. 지도·장소 검색·길찾기: 카카오.</p>
         <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만.</p>
-        <p>예측: 요일유형(평일·토·일)별 15분 단위 평균 속도에 현재 편차를 더하고, 편차는 1시간마다 절반으로 줄어든다고 가정.</p>
+        <p>이상 정체: 같은 요일유형(평일·토·일)·같은 15분 시간대의 구간별 평소 속도(최근 4주, 이틀 이상 자료)보다 35% 넘게 느린 정체. 평소에도 막히는 곳은 상습 정체로 구분.</p>
+        <p>확산: 직전 수집(10분 전)과 비교해 정체 꼬리(뒤쪽 끝)가 밀려온 거리 ÷ 시간. 해소: 평소 패턴에 현재 편차를 더하고 편차는 1시간마다 절반으로 줄어든다고 가정해 원활 속도를 되찾는 시각.</p>
       </footer>
     </aside>
 
@@ -122,7 +137,7 @@
   </div>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=11"></script>
-  <script src="/map.js?v=1"></script>
+  <script src="/app.js?v=12"></script>
+  <script src="/map.js?v=2"></script>
 </body>
 </html>

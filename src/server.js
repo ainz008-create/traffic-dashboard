@@ -76,6 +76,7 @@ const server = http.createServer((req, res) => {
     }
     if (url.pathname === '/api/config') return json(req, res, 200, { kakaoJsKey: config.kakao.jsKey || null, directions: kakao.enabled() });
     if (url.pathname === '/api/map') return json(req, res, 200, mapdata.segments(analysis));
+    if (url.pathname === '/api/insights') return json(req, res, 200, require('./insights').insights(analysis));
     if (url.pathname === '/api/places' || url.pathname === '/api/directions') {
       handleAsync(url).then(([status, body]) => json(req, res, status, body))
         .catch((e) => { console.error('[서버]', e.message); json(req, res, 502, { error: e.message }); });

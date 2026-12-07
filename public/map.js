@@ -2,7 +2,8 @@
 // app.js 의 state, selectRoad, showTab, esc, fmt, km, chip, bar, mark, hhmm, getJSON, $ 를 함께 쓴다
 (() => {
   const COLORS = ['#9aa3ad', '#1fa14a', '#f0a400', '#db3434'];
-  const m = { map: null, segs: [], events: [], route: [], marks: [], focus: null, hover: null, menu: null, data: null };
+  const m = { map: null, segs: [], events: [], route: [], marks: [], insPins: [], focus: null, hover: null, menu: null, data: null };
+  const ins = { data: null, filter: 'all', sel: null };
   const route = { from: null, to: null, data: null, i: 0 };
 
   // ── 지도 불러오기 ─────────────────────────────────
@@ -36,6 +37,7 @@
   const weight = () => { const lv = m.map.getLevel(); return lv >= 12 ? 2 : lv >= 10 ? 3 : lv >= 8 ? 4 : 6; };
 
   async function loadLayers() {
+    loadInsights();
     if (!m.map) return;
     let d;
     try { d = await getJSON('/api/map'); } catch { return; }
@@ -58,6 +60,7 @@
     }
     applyLayerVisibility();
     drawEvents(d.events);
+    drawInsightPins();
     if (d.coverage.total && d.coverage.placed / d.coverage.total < 0.5) {
       message(`지도에 위치를 찾은 구간 ${Math.round((d.coverage.placed / d.coverage.total) * 100)}% (IC·JC 좌표를 찾는 중, 몇 시간 안에 채워짐)`);
     } else message('');
@@ -281,6 +284,27 @@
     if (fit && !bounds.isEmpty()) m.map.setBounds(bounds, 50, 50, 50, 50);
   }
 
+  // 쉬어가기 추천
+  function adviceBox(o) {
+    const a = o.advice;
+    if (!a || a.type === 'unknown') return '';
+    const j = a.match;
+    const where = j ? `${esc(j.road)} ${esc(j.from)}→${esc(j.to)}` : '앞 정체';
+    if (a.type === 'clears') {
+      return `<div class="advice-box ok"><strong>앞 정체는 도착할 무렵 풀릴 전망</strong><p>${where} (약 ${a.jam.reach_min}분 뒤 도착) · 해소 예상 ${j?.eta?.at_ts ? hhmm(j.eta.at_ts) : ''}</p></div>`;
+    }
+    if (a.rest && a.type === 'rest') {
+      return `<div class="advice-box rest"><strong>${esc(a.rest.name)}에서 ${a.rest.minutes}분 쉬어가기 추천</strong>
+        <p>${where} 정체가 ${j?.eta?.at_ts ? `${hhmm(j.eta.at_ts)}쯤` : ''} 풀릴 전망이라, 쉬었다 가도 도착은 약 ${fmt(a.rest.arrive_rest_min - a.rest.arrive_now_min)}분 차이.
+        정체 속에서 보낼 시간이 약 ${fmt(a.rest.saved_min)}분 줄어듦.</p>
+        <button type="button" class="linkbtn" data-rest="${a.rest.lat},${a.rest.lng}">지도에서 휴게소 보기</button></div>`;
+    }
+    return `<div class="advice-box warn"><strong>앞 정체가 오래 갈 전망</strong>
+      <p>${where}에 약 ${a.jam.reach_min}분 뒤 도착하는데, 풀리기까지 그보다 ${fmt(a.wait_min)}분 더 걸릴 것으로 예상.
+      ${a.rest ? `${esc(a.rest.name)}에서 ${a.rest.minutes}분 쉬면 정체 속 시간은 약 ${fmt(a.rest.saved_min)}분 줄지만 도착은 ${fmt(a.rest.arrive_rest_min - a.rest.arrive_now_min)}분 늦어짐.` : '다른 경로(대안)도 비교해 보세요.'}</p>
+      ${a.rest ? `<button type="button" class="linkbtn" data-rest="${a.rest.lat},${a.rest.lng}">지도에서 휴게소 보기</button>` : ''}</div>`;
+  }
+
   function renderRoute() {
     const d = route.data, o = d.options[route.i], out = $('#routeResult');
     const tabs = d.options.map((x, i) => `<button type="button" role="tab" aria-selected="${i === route.i}" data-i="${i}">
@@ -301,6 +325,8 @@
         <div><dt>정체 / 지체</dt><dd>${fmt(o.jam_km, 1)}<small> / ${fmt(o.slow_km, 1)}km</small></dd></div>
         <div><dt>사고</dt><dd>${acc}<small>건</small></dd><div class="note">지나는 고속도로</div></div>
       </dl>
+      ${adviceBox(o)}
+      ${o.warnings?.length ? `<div class="block"><h3>경로 위 주의 구간</h3>${o.warnings.map((w) => `<div class="ins-card static">${insightCard({ ...w, grade: 3, rank: '101', id: '' }, true)}</div>`).join('')}</div>` : ''}
       ${dep ? `<div class="block"><h3>출발 시각별 예상 소요</h3><p class="advice-msg">${esc(dep.message)}</p>
         <div class="advice">${dep.options.map((x) => `<div class="row ${x === depBest ? 'best' : ''}">
           <span class="when">${x.after_min === 0 ? '지금' : `${x.after_min}분 뒤`}</span>
@@ -324,8 +350,125 @@
     if (tab) { route.i = Number(tab.dataset.i); drawRoutes(false); renderRoute(); return; }
     const rd = e.target.closest('button[data-road]');
     if (rd) selectRoad(rd.dataset.road);
+    const rest = e.target.closest('button[data-rest]');
+    if (rest && m.map) {
+      const [la, ln] = rest.dataset.rest.split(',').map(Number);
+      const ll = new kakao.maps.LatLng(la, ln);
+      clearMarks('rest'); addMark(ll, '휴게소', 'rest', 'rest');
+      m.map.setLevel(6); m.map.panTo(ll);
+    }
   });
 
-  window.mapApi = { focusRoad, refresh: loadLayers, ready: false };
+  // ── 이상 정체 ─────────────────────────────────────
+  const KIND = { anomaly: ['평소와 다른 정체', 'k-anomaly'], recurring: ['상습 정체', 'k-usual'], usual: ['상습 정체', 'k-usual'], unknown: ['평소 자료 쌓는 중', 'k-unknown'] };
+
+  // 한 정체를 문장으로: 원인 → 확산 → 해소
+  function insightLines(i) {
+    const out = [];
+    if (i.cause) {
+      out.push(i.cause.located
+        ? `<span class="why-k">원인 추정</span> ${esc(i.cause.kind)}: ${esc(i.cause.message || '')}`
+        : `<span class="why-k">참고</span> 같은 도로에 ${esc(i.cause.kind)} (${esc(i.cause.message || '')}) · 위치 확인 필요`);
+    }
+    const sp = i.spread;
+    if (sp?.state === 'spreading') {
+      out.push(`<span class="why-k">확산</span> 정체 꼬리가 시속 ${fmt(sp.kmh)}km로 뒤로 번지는 중${sp.reach?.length ? ` → ${sp.reach.map((r) => `약 ${r.minutes}분 뒤 ${esc(r.name)}`).join(', ')}` : ''}`);
+    } else if (sp?.state === 'shrinking') out.push(`<span class="why-k">확산</span> 정체가 시속 ${fmt(sp.kmh)}km로 줄어드는 중`);
+    else if (sp?.state === 'new') out.push(`<span class="why-k">확산</span> 최근 ${sp.minutes_ago}분 사이 새로 생긴 정체`);
+    else if (sp?.state === 'stable') out.push('<span class="why-k">확산</span> 정체 길이 변화 거의 없음');
+    if (i.eta?.minutes) out.push(`<span class="why-k">해소</span> 약 ${i.eta.minutes}분 뒤(${hhmm(i.eta.at_ts)}) 풀릴 전망${i.eta.method === 'trend' ? ' · 최근 30분 추세 기준' : ''}`);
+    else if (i.eta?.over) out.push('<span class="why-k">해소</span> 3시간 안에 풀리기 어려울 전망');
+    return out;
+  }
+
+  function insightCard(i, compact = false) {
+    const [label, cls] = KIND[i.kind] || KIND.unknown;
+    return `<div class="ins-head">${mark(i.road_id, i.rank)}<span class="nm">${esc(i.road)}</span><span class="kind ${cls}">${label}</span></div>
+      <div class="ins-sec">${chip(i.grade)} <strong>${esc(i.from)}</strong><span class="arrow">→</span><strong>${esc(i.to)}</strong> <span class="muted">${km(i.km)}${i.dir_label && !compact ? ` · ${esc(i.dir_label)} 방향` : ''}</span></div>
+      <div class="ins-spd">지금 <strong>${fmt(i.cur_spd)}km/h</strong>${i.usual_spd != null ? ` <span class="muted">· 평소 이 시간 ${fmt(i.usual_spd)}km/h</span>` : ''}</div>
+      ${insightLines(i).map((t) => `<div class="ins-line">${t}</div>`).join('')}`;
+  }
+
+  async function loadInsights() {
+    let d;
+    try { d = await getJSON('/api/insights'); } catch { return; }
+    ins.data = d;
+    const c = d.counts;
+    $('#insCount').textContent = c.anomaly ? String(c.anomaly) : '';
+    const spreading = d.items.filter((i) => i.spread?.state === 'spreading').length;
+    $('#insSummary').innerHTML = d.items.length
+      ? `<span><strong>${c.anomaly}</strong>곳 평소와 다름</span><span><strong>${spreading}</strong>곳 번지는 중</span><span><strong>${c.recurring}</strong>곳 상습</span>${c.unknown ? `<span class="muted">${c.unknown}곳 평소 자료 쌓는 중</span>` : ''}<span class="muted">${hhmm(d.ts)} 기준</span>`
+      : `<span class="muted">${d.ts ? `${hhmm(d.ts)} 기준 ` : ''}1km 넘는 정체 없음</span>`;
+    renderInsights();
+    drawInsightPins();
+  }
+
+  function filtered() {
+    const f = ins.filter, items = ins.data?.items || [];
+    if (f === 'all') return items;
+    if (f === 'spreading') return items.filter((i) => i.spread?.state === 'spreading');
+    if (f === 'recurring') return items.filter((i) => i.kind === 'recurring' || i.kind === 'usual');
+    return items.filter((i) => i.kind === f);
+  }
+
+  function renderInsights() {
+    const list = filtered();
+    $('#insList').innerHTML = list.map((i) => `<li><button type="button" class="ins-card ${ins.sel === i.id ? 'on' : ''}" data-id="${esc(i.id)}">${insightCard(i)}</button></li>`).join('')
+      || '<li class="muted ins-empty">해당하는 정체 없음</li>';
+  }
+
+  document.querySelector('.ins-filter').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    ins.filter = b.dataset.kind;
+    document.querySelectorAll('.ins-filter button').forEach((x) => x.classList.toggle('on', x === b));
+    renderInsights();
+  });
+  $('#insList').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (b) focusInsight(b.dataset.id);
+  });
+
+  const midOf = (i) => (i.a && i.b ? [(i.a[0] + i.b[0]) / 2, (i.a[1] + i.b[1]) / 2] : i.a || i.b);
+
+  function focusInsight(id) {
+    const i = ins.data?.items.find((x) => x.id === id);
+    if (!i) return;
+    ins.sel = id;
+    renderInsights();
+    if (!m.map) return;
+    highlight(i.road_id);
+    if (i.a && i.b) {
+      const b = new kakao.maps.LatLngBounds();
+      b.extend(new kakao.maps.LatLng(...i.a)); b.extend(new kakao.maps.LatLng(...i.b));
+      m.map.setBounds(b, 120, 120, 120, 120);
+    } else if (midOf(i)) { m.map.setLevel(8); m.map.panTo(new kakao.maps.LatLng(...midOf(i))); }
+    const p = midOf(i);
+    if (p) {
+      m.hover.setContent(`<div class="map-tip ins-tip">${insightCard(i, true)}</div>`);
+      m.hover.setPosition(new kakao.maps.LatLng(...p)); m.hover.setMap(m.map);
+    }
+  }
+
+  // 지도: 평소와 다른 정체·번지는 정체만 표시
+  function drawInsightPins() {
+    if (!m.map || !ins.data) return;
+    m.insPins.forEach((o) => o.setMap(null));
+    m.insPins = [];
+    for (const i of ins.data.items) {
+      if (i.kind !== 'anomaly' && i.spread?.state !== 'spreading') continue;
+      const p = midOf(i);
+      if (!p) continue;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `ins-pin ${i.kind === 'anomaly' ? 'a' : 's'}`;
+      el.textContent = `${i.road.replace(/고속도로.*$/, '')} ${i.kind === 'anomaly' ? '이상' : '확산'}`;
+      el.addEventListener('click', () => { showTab('insights'); focusInsight(i.id); });
+      m.insPins.push(new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(...p), content: el, yAnchor: 1.2, zIndex: 25, map: m.map }));
+    }
+  }
+
+  window.mapApi = { focusRoad, refresh: loadLayers, showInsights: () => drawInsightPins(), ready: false };
+  loadInsights();
   boot();
 })();
