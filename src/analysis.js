@@ -37,7 +37,17 @@ function groupBy(arr, fn) {
   return m;
 }
 
+// 지난 시간 다시 보기: asOf 가 있으면 그 시각 기준으로 모든 분석을 계산 (동기 함수 안에서만 사용)
+let asOf = null;
+function withAsOf(at, fn) {
+  const prev = asOf;
+  asOf = at || null;
+  try { return fn(); } finally { asOf = prev; }
+}
+const currentAsOf = () => asOf;
+
 function latestTsFor(roadId) {
+  if (asOf) return db.prepare('SELECT MAX(ts) AS ts FROM road_obs WHERE road_id = ? AND ts <= ?').get(roadId, asOf)?.ts ?? null;
   return db.prepare('SELECT MAX(ts) AS ts FROM road_obs WHERE road_id = ?').get(roadId)?.ts ?? null;
 }
 
@@ -206,10 +216,12 @@ function composition(links) {
 }
 
 // ── 개요 ──────────────────────────────────────────────
-let overviewCache = null;
+const overviewCache = new Map(); // asOf(없으면 'now') → { at, data }
 function overview() {
-  if (overviewCache && Date.now() - overviewCache.at < 30000) return overviewCache.data;
-  const now = nowSec();
+  const ck = asOf || 'now';
+  const hit = overviewCache.get(ck);
+  if (hit && (asOf || Date.now() - hit.at < 30000)) return hit.data;
+  const now = asOf || nowSec();
   const roads = [];
   const hotspots = [];
   let totCong = 0, totSlow = 0, totKm = 0, totTravel = 0, totDelay = 0, usualCong = 0, usualN = 0;
@@ -265,7 +277,8 @@ function overview() {
     roads,
     hotspots: hotspots.slice(0, 15),
   };
-  overviewCache = { at: Date.now(), data };
+  overviewCache.set(ck, { at: Date.now(), data });
+  if (overviewCache.size > 80) overviewCache.delete(overviewCache.keys().next().value);
   return data;
 }
 
@@ -398,6 +411,30 @@ function placeDetail(roadId, node) {
   };
 }
 
+// ── 다시 보기용 시간축: 최근 48시간, 10분 단위 전체 정체·지체 길이 ──
+function timeline(hours = 48) {
+  const now = nowSec();
+  const rows = db.prepare('SELECT ts, road_id, dir, cong_km, slow_km FROM road_obs WHERE ts >= ? ORDER BY ts').all(now - hours * 3600);
+  const active = new Set(roadsMeta().map((r) => r.road_id));
+  const buckets = new Map(); // ts10 → Map(road|dir → row)
+  for (const r of rows) {
+    if (!active.has(r.road_id)) continue;
+    const b = Math.floor(r.ts / 600) * 600;
+    if (!buckets.has(b)) buckets.set(b, new Map());
+    buckets.get(b).set(`${r.road_id}|${r.dir}`, r);
+  }
+  // 소스마다 수집 주기가 달라 빈 칸이 생기므로 도로별 마지막 값을 이어서 씀(30분까지)
+  const last = new Map();
+  const out = [];
+  for (const b of [...buckets.keys()].sort((x, y) => x - y)) {
+    for (const [k, r] of buckets.get(b)) last.set(k, r);
+    let cong = 0, slow = 0;
+    for (const [k, r] of last) { if (b - r.ts > 1800) { last.delete(k); continue; } cong += r.cong_km; slow += r.slow_km; }
+    out.push({ ts: b + 599, cong_km: round(cong), slow_km: round(slow) });
+  }
+  return { from: now - hours * 3600, to: now, points: out };
+}
+
 // ── 돌발상황 (ITS) ─────────────────────────────────
 // 가장 최근 수집에 들어 있던 것만 "현재 진행 중"으로 본다
 const EVENT_TYPE = { acc: '사고', cor: '공사', wea: '기상', ete: '기타', dis: '재난', mnt: '행사' };
@@ -412,9 +449,12 @@ function eventLabel(type) {
 const normRoad = (s) => String(s || '').replace(/\s+/g, '').replace(/(고속도로|고속국도|선)$/, '');
 
 function events(roadId) {
-  const ts = Number(db.prepare("SELECT value FROM meta WHERE key = 'its_events_ts'").get()?.value || 0);
+  const ts = asOf || Number(db.prepare("SELECT value FROM meta WHERE key = 'its_events_ts'").get()?.value || 0);
   if (!ts) return { ts: null, items: [] };
-  let rows = db.prepare('SELECT * FROM events WHERE last_seen >= ? ORDER BY start_at DESC').all(ts);
+  // 다시 보기: 그 시각에 목록에 있던 것 (수집 간격 15분 + 여유)
+  let rows = asOf
+    ? db.prepare('SELECT * FROM events WHERE first_seen <= ? AND last_seen >= ? ORDER BY start_at DESC').all(asOf + 900, asOf - 1800)
+    : db.prepare('SELECT * FROM events WHERE last_seen >= ? ORDER BY start_at DESC').all(ts);
   if (roadId) {
     const road = db.prepare('SELECT road_id, route_id, name FROM roads WHERE road_id = ?').get(roadId);
     if (!road) return { ts, items: [] };
@@ -438,4 +478,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
+module.exports = { withAsOf, currentAsOf, timeline, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };

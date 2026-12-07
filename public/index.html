@@ -6,7 +6,7 @@
   <title>고속도로 이상 정체 탐지</title>
   <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=11">
+  <link rel="stylesheet" href="/style.css?v=12">
 </head>
 <body class="mapapp">
   <header class="masthead">
@@ -133,11 +133,31 @@
         <label><input type="checkbox" id="layerEvents" checked> 사고·공사</label>
       </div>
       <p id="mapMsg" class="map-msg" hidden></p>
+      <div class="replay" id="replay">
+        <button type="button" id="rpOpen" class="btn rp-open">지난 시간 다시 보기</button>
+        <div class="rp-body" hidden>
+          <div class="rp-top">
+            <button type="button" id="rpPlay" class="btn primary">재생</button>
+            <strong id="rpTime" class="rp-time"></strong>
+            <span class="rp-quick">
+              <button type="button" class="linkbtn" data-q="peak">가장 막혔던 때</button>
+              <button type="button" class="linkbtn" data-q="evening">어제 퇴근길</button>
+              <button type="button" class="linkbtn" data-q="now">지금으로</button>
+            </span>
+            <button type="button" id="rpClose" class="btn">닫기</button>
+          </div>
+          <div class="rp-track">
+            <svg id="rpSpark" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <input type="range" id="rpRange" min="0" max="0" step="1" aria-label="다시 볼 시각">
+          </div>
+          <div class="rp-axis" id="rpAxis"></div>
+        </div>
+      </div>
     </section>
   </div>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=12"></script>
-  <script src="/map.js?v=2"></script>
+  <script src="/app.js?v=13"></script>
+  <script src="/map.js?v=3"></script>
 </body>
 </html>

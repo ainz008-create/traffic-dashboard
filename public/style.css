@@ -346,7 +346,7 @@ body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 .map { position: absolute; inset: 0; background: var(--panel); }
 .map-legend, .map-tools { position: absolute; z-index: 5; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px;
   padding: 6px 10px; display: flex; gap: 12px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
-.map-legend { left: 12px; bottom: 12px; }
+.map-legend { right: 12px; bottom: 12px; }
 .map-tools { left: 12px; top: 12px; }
 .map-tools label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
 .lg { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
@@ -461,3 +461,20 @@ body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 .advice-box.rest strong { color: #6a3fb5; }
 .advice-box.warn { border-color: #e08a00; background: color-mix(in srgb, #e08a00 8%, var(--bg)); }
 .advice-box.ok { border-color: #1fa14a; background: color-mix(in srgb, #1fa14a 8%, var(--bg)); }
+
+/* 지난 시간 다시 보기 */
+.replay { position: absolute; z-index: 7; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(720px, calc(100% - 180px)); }
+.rp-open { display: block; margin: 0 auto; background: var(--bg); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18); font-weight: 600; padding: 7px 14px; }
+.rp-body { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 8px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.2); }
+.rp-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rp-top .primary { height: auto; padding: 5px 14px; font-size: 13.5px; }
+.rp-time { font-size: 14px; font-variant-numeric: tabular-nums; min-width: 150px; }
+.rp-quick { display: flex; gap: 10px; margin-left: auto; }
+.rp-track { position: relative; height: 40px; margin-top: 8px; }
+.rp-track svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rp-track input { position: absolute; left: 0; right: 0; bottom: -6px; width: 100%; margin: 0; accent-color: var(--navy); }
+.rp-axis { position: relative; height: 16px; margin-top: 6px; font-size: 11px; color: var(--ink-3); }
+.rp-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
+#updated.replay-on { color: #6a3fb5; font-weight: 700; }
+@media (max-width: 860px) { .replay { width: calc(100% - 24px); bottom: 48px; } .rp-quick { margin-left: 0; } }

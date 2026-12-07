@@ -40,13 +40,23 @@
     loadInsights();
     if (!m.map) return;
     let d;
-    try { d = await getJSON('/api/map'); } catch { return; }
+    try { d = await getJSON(withAt('/api/map')); } catch { return; }
     m.data = d;
     const K = kakao.maps;
-    m.segs.forEach((s) => s.line.setMap(null));
-    m.segs = [];
+    // 다시 보기 재생 때 매번 선을 새로 만들지 않도록, 같은 구간은 색만 바꾼다
+    const keep = new Map(m.segs.map((x) => [`${x.road.road_id}|${x.sg.f}|${x.sg.t}`, x]));
+    const next = [];
     for (const r of d.roads) {
       for (const sg of r.segs) {
+        const k = `${r.road_id}|${sg.f}|${sg.t}`;
+        const old = keep.get(k);
+        if (old) {
+          keep.delete(k);
+          old.sg = sg; old.road = r;
+          old.line.setOptions({ strokeColor: COLORS[sg.g], zIndex: sg.g });
+          next.push(old);
+          continue;
+        }
         const line = new K.Polyline({
           path: [new K.LatLng(sg.a[0], sg.a[1]), new K.LatLng(sg.b[0], sg.b[1])],
           strokeWeight: weight(), strokeColor: COLORS[sg.g], strokeOpacity: 0.9, zIndex: sg.g,
@@ -54,10 +64,12 @@
         const item = { line, road: r, sg };
         K.event.addListener(line, 'mouseover', () => showHover(item));
         K.event.addListener(line, 'mouseout', () => m.hover.setMap(null));
-        K.event.addListener(line, 'click', () => selectRoad(r.road_id, null, sg.f));
-        m.segs.push(item);
+        K.event.addListener(line, 'click', () => selectRoad(item.road.road_id, null, item.sg.f));
+        next.push(item);
       }
     }
+    for (const x of keep.values()) x.line.setMap(null);
+    m.segs = next;
     applyLayerVisibility();
     drawEvents(d.events);
     drawInsightPins();
@@ -372,7 +384,7 @@
     }
     const sp = i.spread;
     if (sp?.state === 'spreading') {
-      out.push(`<span class="why-k">확산</span> 정체 꼬리가 시속 ${fmt(sp.kmh)}km로 뒤로 번지는 중${sp.reach?.length ? ` → ${sp.reach.map((r) => `약 ${r.minutes}분 뒤 ${esc(r.name)}`).join(', ')}` : ''}`);
+      out.push(`<span class="why-k">확산</span> 정체 꼬리가 ${sp.fast ? '빠르게(시속 30km 이상)' : `시속 ${fmt(sp.kmh)}km로`} 뒤로 번지는 중${sp.reach?.length ? ` → ${sp.reach.map((r) => `약 ${r.minutes}분 뒤 ${esc(r.name)}`).join(', ')}` : ''}`);
     } else if (sp?.state === 'shrinking') out.push(`<span class="why-k">확산</span> 정체가 시속 ${fmt(sp.kmh)}km로 줄어드는 중`);
     else if (sp?.state === 'new') out.push(`<span class="why-k">확산</span> 최근 ${sp.minutes_ago}분 사이 새로 생긴 정체`);
     else if (sp?.state === 'stable') out.push('<span class="why-k">확산</span> 정체 길이 변화 거의 없음');
@@ -391,7 +403,7 @@
 
   async function loadInsights() {
     let d;
-    try { d = await getJSON('/api/insights'); } catch { return; }
+    try { d = await getJSON(withAt('/api/insights')); } catch { return; }
     ins.data = d;
     const c = d.counts;
     $('#insCount').textContent = c.anomaly ? String(c.anomaly) : '';
@@ -467,6 +479,110 @@
       m.insPins.push(new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(...p), content: el, yAnchor: 1.2, zIndex: 25, map: m.map }));
     }
   }
+
+  // ── 지난 시간 다시 보기 ─────────────────────────────
+  const rp = { points: [], idx: 0, playing: false, timer: null, loading: null };
+  const rpEl = (id) => document.getElementById(id);
+
+  async function openReplay() {
+    let d;
+    try { d = await getJSON('/api/timeline?hours=48'); } catch { return; }
+    rp.points = d.points;
+    if (rp.points.length < 2) { message('다시 볼 자료가 아직 부족함 (수집 시작 후 몇 시간 필요)'); setTimeout(() => message(''), 4000); return; }
+    document.querySelector('.rp-body').hidden = false;
+    rpEl('rpOpen').hidden = true;
+    const r = rpEl('rpRange');
+    r.max = String(rp.points.length - 1);
+    r.value = r.max;
+    rp.idx = rp.points.length - 1;
+    drawSpark();
+    label();
+  }
+
+  // 시간축 뒤에 전체 정체 길이 추이 (정체 + 지체의 절반)
+  function drawSpark() {
+    const svg = rpEl('rpSpark');
+    const w = 1000, h = 40, n = rp.points.length;
+    const val = (p) => p.cong_km + p.slow_km * 0.5;
+    const max = Math.max(1, ...rp.points.map(val));
+    const pts = rp.points.map((p, i) => `${(i / (n - 1)) * w},${h - (val(p) / max) * (h - 4)}`);
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.innerHTML = `<path d="M0,${h} L${pts.join(' L')} L${w},${h} Z" fill="rgba(219,52,52,.18)" stroke="#db3434" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+    // 날짜·시각 눈금 (6시간마다)
+    const first = rp.points[0].ts, last = rp.points[n - 1].ts;
+    const ticks = [];
+    for (let t = Math.ceil((first + 9 * 3600) / 21600) * 21600 - 9 * 3600; t < last; t += 21600) {
+      const d = new Date((t + 9 * 3600) * 1000);
+      ticks.push(`<span style="left:${((t - first) / (last - first)) * 100}%">${d.getUTCHours() === 0 ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : `${d.getUTCHours()}시`}</span>`);
+    }
+    rpEl('rpAxis').innerHTML = ticks.join('');
+  }
+
+  function label() {
+    const p = rp.points[rp.idx];
+    const isNow = rp.idx === rp.points.length - 1;
+    rpEl('rpTime').textContent = isNow ? '지금' : `${fullTime(p.ts)} · 정체 ${km(p.cong_km)}`;
+  }
+
+  // 기준 시각을 바꾸고 화면 전체를 다시 불러온다 (지도·이상 정체·도로 현황)
+  async function go(idx) {
+    rp.idx = Math.max(0, Math.min(rp.points.length - 1, idx));
+    rpEl('rpRange').value = String(rp.idx);
+    const isNow = rp.idx === rp.points.length - 1;
+    state.at = isNow ? null : rp.points[rp.idx].ts;
+    document.body.classList.toggle('replaying', !!state.at);
+    label();
+    const job = loadOverview();
+    rp.loading = job;
+    await job;
+  }
+
+  let rpDeb;
+  rpEl('rpOpen').addEventListener('click', openReplay);
+  rpEl('rpRange').addEventListener('input', () => {
+    stopPlay();
+    rp.idx = Number(rpEl('rpRange').value); label();
+    clearTimeout(rpDeb); rpDeb = setTimeout(() => go(rp.idx), 250);
+  });
+  function stopPlay() { rp.playing = false; clearTimeout(rp.timer); rpEl('rpPlay').textContent = '재생'; }
+  async function step() {
+    if (!rp.playing) return;
+    if (rp.idx >= rp.points.length - 1) { stopPlay(); return; }
+    await go(rp.idx + 1);
+    rp.timer = setTimeout(step, 700);
+  }
+  rpEl('rpPlay').addEventListener('click', () => {
+    if (rp.playing) { stopPlay(); return; }
+    rp.playing = true; rpEl('rpPlay').textContent = '멈춤';
+    if (rp.idx >= rp.points.length - 1) rp.idx = Math.max(0, rp.points.length - 37); // 끝에서 누르면 6시간 전부터
+    step();
+  });
+  document.querySelector('.rp-quick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-q]');
+    if (!b || !rp.points.length) return;
+    stopPlay();
+    const val = (p) => p.cong_km + p.slow_km * 0.5;
+    if (b.dataset.q === 'now') go(rp.points.length - 1);
+    else if (b.dataset.q === 'peak') go(rp.points.reduce((bi, p, i) => (val(p) > val(rp.points[bi]) ? i : bi), 0));
+    else {
+      // 어제 17~20시 중 가장 막혔던 때
+      const kst = (t) => new Date((t + 9 * 3600) * 1000);
+      const today = kst(Date.now() / 1000).getUTCDate();
+      let best = -1;
+      rp.points.forEach((p, i) => {
+        const d = kst(p.ts), hr = d.getUTCHours();
+        if (d.getUTCDate() !== today && hr >= 17 && hr < 20 && (best < 0 || val(p) > val(rp.points[best]))) best = i;
+      });
+      go(best >= 0 ? best : 0);
+    }
+    showTab('insights');
+  });
+  rpEl('rpClose').addEventListener('click', () => {
+    stopPlay();
+    document.querySelector('.rp-body').hidden = true;
+    rpEl('rpOpen').hidden = false;
+    if (state.at) { state.at = null; document.body.classList.remove('replaying'); loadOverview(); }
+  });
 
   window.mapApi = { focusRoad, refresh: loadLayers, showInsights: () => drawInsightPins(), ready: false };
   loadInsights();

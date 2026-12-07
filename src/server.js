@@ -59,9 +59,14 @@ const json = (req, res, status, obj) => send(req, res, status, JSON.stringify(ob
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
-    if (url.pathname === '/api/overview') return json(req, res, 200, analysis.overview());
+    // ?at=초 : 지난 시간 다시 보기 (최근 14일)
+    const atRaw = Number(url.searchParams.get('at') || 0);
+    const at = atRaw > Date.now() / 1000 - 14 * 86400 && atRaw < Date.now() / 1000 ? Math.floor(atRaw) : null;
+    const asOf = (fn) => analysis.withAsOf(at, fn);
+    if (url.pathname === '/api/timeline') return json(req, res, 200, analysis.timeline(Math.min(14 * 24, Number(url.searchParams.get('hours') || 48))));
+    if (url.pathname === '/api/overview') return json(req, res, 200, asOf(() => analysis.overview()));
     if (url.pathname === '/api/road') {
-      const d = analysis.roadDetail(url.searchParams.get('id') || '');
+      const d = asOf(() => analysis.roadDetail(url.searchParams.get('id') || ''));
       return d ? json(req, res, 200, d) : json(req, res, 404, { error: '도로를 찾을 수 없습니다' });
     }
     if (url.pathname === '/api/search') return json(req, res, 200, analysis.search(url.searchParams.get('q') || ''));
@@ -75,14 +80,14 @@ const server = http.createServer((req, res) => {
       return json(req, res, 200, route.route(analysis, from, to));
     }
     if (url.pathname === '/api/config') return json(req, res, 200, { kakaoJsKey: config.kakao.jsKey || null, directions: kakao.enabled() });
-    if (url.pathname === '/api/map') return json(req, res, 200, mapdata.segments(analysis));
-    if (url.pathname === '/api/insights') return json(req, res, 200, require('./insights').insights(analysis));
+    if (url.pathname === '/api/map') return json(req, res, 200, asOf(() => mapdata.segments(analysis)));
+    if (url.pathname === '/api/insights') return json(req, res, 200, asOf(() => require('./insights').insights(analysis)));
     if (url.pathname === '/api/places' || url.pathname === '/api/directions') {
       handleAsync(url).then(([status, body]) => json(req, res, status, body))
         .catch((e) => { console.error('[서버]', e.message); json(req, res, 502, { error: e.message }); });
       return;
     }
-    if (url.pathname === '/api/events') return json(req, res, 200, analysis.events(url.searchParams.get('road') || ''));
+    if (url.pathname === '/api/events') return json(req, res, 200, asOf(() => analysis.events(url.searchParams.get('road') || '')));
     if (url.pathname === '/api/status') {
       return json(req, res, 200, {
         mode: config.mode, interval_min: config.intervalMin,

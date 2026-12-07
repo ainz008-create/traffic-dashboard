@@ -8,11 +8,11 @@ const { db } = require('./db');
 const round = (v, d = 1) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
 const { kmBetween } = require('./insights');
 
-let segCache = null;
+const segCache = new Map();
 function segments(analysis) {
   const ov = analysis.overview();
   const stamp = `${ov.updated_ts}|${db.prepare('SELECT COUNT(*) n FROM node_geo WHERE lat IS NOT NULL').get().n}`;
-  if (segCache && segCache.stamp === stamp) return segCache.data;
+  if (segCache.has(stamp)) return segCache.get(stamp);
   const roads = [];
   let total = 0, placed = 0;
   for (const r of ov.roads) {
@@ -34,14 +34,19 @@ function segments(analysis) {
     }
     if (pairs.size) roads.push({ road_id: r.road_id, name: r.name, rank: r.rank, segs: [...pairs.values()] });
   }
-  const evs = db.prepare(`SELECT type, detail, road_name, message, lanes, start_at, x, y FROM events
-    WHERE last_seen >= (SELECT COALESCE(MAX(value), 0) FROM meta WHERE key = 'its_events_ts') AND x IS NOT NULL AND y IS NOT NULL`).all();
+  const at = analysis.currentAsOf();
+  const evs = at
+    ? db.prepare(`SELECT type, detail, road_name, message, lanes, start_at, x, y FROM events
+        WHERE first_seen <= ? AND last_seen >= ? AND x IS NOT NULL AND y IS NOT NULL`).all(at + 900, at - 1800)
+    : db.prepare(`SELECT type, detail, road_name, message, lanes, start_at, x, y FROM events
+        WHERE last_seen >= (SELECT COALESCE(MAX(value), 0) FROM meta WHERE key = 'its_events_ts') AND x IS NOT NULL AND y IS NOT NULL`).all();
   const data = {
     ts: ov.updated_ts, roads, coverage: { placed, total },
     events: evs.map((e) => ({ kind: /사고/.test(e.type || '') ? '사고' : /공사|작업|보수/.test(e.type || '') ? '공사' : e.type || '기타',
       road: e.road_name, message: e.message, lanes: e.lanes, start_at: e.start_at, lat: e.y, lng: e.x })),
   };
-  segCache = { stamp, data };
+  segCache.set(stamp, data);
+  if (segCache.size > 60) segCache.delete(segCache.keys().next().value);
   return data;
 }
 

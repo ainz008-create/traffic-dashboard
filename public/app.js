@@ -11,7 +11,10 @@ const chip = (g) => `<span class="st g${g ?? 0}">${GRADE[g ?? 0]}</span>`;
 const normQ = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
 const km = (v) => `${fmt(v, v >= 100 ? 0 : 1)}km`;
 
-const state = { overview: null, rank: 'all', q: '', qPlaceRoads: null, roadId: null, dir: null, detail: null, mark: null };
+const state = { at: null, overview: null, rank: 'all', q: '', qPlaceRoads: null, roadId: null, dir: null, detail: null, mark: null };
+
+// 지난 시간 다시 보기 중이면 모든 분석 요청에 기준 시각을 붙인다
+const withAt = (u) => (state.at ? `${u}${u.includes('?') ? '&' : '?'}at=${state.at}` : u);
 
 async function getJSON(url) {
   const r = await fetch(url, { cache: 'no-store' });
@@ -67,21 +70,24 @@ function bar(c, cls) {
 // ── 개요 ──────────────────────────────────────────
 async function loadOverview() {
   try {
-    state.overview = await getJSON('/api/overview');
+    state.overview = await getJSON(withAt('/api/overview'));
   } catch {
     $('#updated').textContent = '서버 연결 실패';
     return;
   }
   const o = state.overview;
   $('#modeBadge').hidden = o.mode !== 'demo';
-  $('#updated').textContent = o.updated_ts ? `${innerWidth < 560 ? hhmm(o.updated_ts) : fullTime(o.updated_ts)} 갱신` : '수집 전';
+  $('#updated').textContent = state.at
+    ? `다시 보기 · ${fullTime(o.updated_ts || state.at)}`
+    : o.updated_ts ? `${innerWidth < 560 ? hhmm(o.updated_ts) : fullTime(o.updated_ts)} 갱신` : '수집 전';
+  $('#updated').classList.toggle('replay-on', !!state.at);
   renderHeadline(o);
   renderRoadList();
   renderHotspots(o);
   applyScope(o);
   loadEvents();
   if (state.roadId) loadDetail();
-  window.mapApi?.refresh();
+  await window.mapApi?.refresh();
 }
 
 function renderHeadline(o) {
@@ -158,7 +164,7 @@ const evRow = (e, withRoad) => `<tr${e.road_id ? ` class="clickable" data-id="${
 async function loadEvents() {
   const sec = $('#events');
   let r;
-  try { r = await getJSON('/api/events'); } catch { return; }
+  try { r = await getJSON(withAt('/api/events')); } catch { return; }
   if (!r.ts) { $('#eventsNote').textContent = '사고·공사 자료 없음'; return; }
   const items = [...r.items].sort((a, b) => (a.kind === '사고' ? 0 : 1) - (b.kind === '사고' ? 0 : 1));
   const nAcc = items.filter((e) => e.kind === '사고').length;
@@ -170,7 +176,7 @@ async function loadEvents() {
 
 async function loadRoadEvents(roadId) {
   let r;
-  try { r = await getJSON(`/api/events?road=${encodeURIComponent(roadId)}`); } catch { return; }
+  try { r = await getJSON(withAt(`/api/events?road=${encodeURIComponent(roadId)}`)); } catch { return; }
   const el = $('#roadEvents');
   if (!el || state.roadId !== roadId || !r.ts) return;
   el.hidden = false;
@@ -209,7 +215,7 @@ $('#backToList').addEventListener('click', () => {
 
 async function loadDetail() {
   try {
-    state.detail = await getJSON(`/api/road?id=${encodeURIComponent(state.roadId)}`);
+    state.detail = await getJSON(withAt(`/api/road?id=${encodeURIComponent(state.roadId)}`));
   } catch { $('#detail').innerHTML = '<p class="empty">도로 정보를 불러오지 못했습니다. 새로고침 후 다시 시도하세요.</p>'; return; }
   const d = state.detail;
   if (!d.dirs.length) { $('#detail').innerHTML = '<p class="empty">수집된 자료 없음</p>'; return; }

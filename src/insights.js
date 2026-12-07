@@ -16,7 +16,7 @@ const MIN_KM = 1; // 이보다 짧은 막힘은 제외
 const round = (v, d = 1) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
 const kmBetween = (a, b) => Math.sqrt(((a.lat - b.lat) * 111) ** 2 + ((a.lng - b.lng) * 88) ** 2);
 
-let cache = null;
+const cache = new Map(); // 기준 시각 → { at, data }
 
 // 링크별 평소 속도: { link_key → { bin → [일별 평균 …] } } (같은 요일유형만)
 function usualByLink(A, linkKeys, ts) {
@@ -109,8 +109,10 @@ function spreadFor(dirLinks, sec, keyOf, ts) {
   for (const l of dirLinks) { pos.set(keyOf(l), acc); acc += (l.length_m || 0) / 1000; }
   const first = sec.chain[0], last = sec.chain[sec.chain.length - 1];
   const tail = pos.get(keyOf(first)), head = pos.get(keyOf(last)) + (last.length_m || 0) / 1000;
-  const pts = prevTs(keyOf(first), ts, 8 * 60);
-  if (!pts || ts - pts > 40 * 60) return null;
+  // 구간 하나가 수 km 라서 10분 간격 비교는 속도가 튄다 → 20분 이상 전 자료가 있으면 그걸 기준으로
+  let pts = prevTs(keyOf(first), ts, 18 * 60);
+  if (!pts || ts - pts > 45 * 60) pts = prevTs(keyOf(first), ts, 8 * 60);
+  if (!pts || ts - pts > 45 * 60) return null;
   const snap = snapshot(dirLinks.map(keyOf), pts);
   // 이전 시점의 막힘 구간들 중 지금 구간과 겹치는 것
   const prevSecs = [];
@@ -137,7 +139,8 @@ function spreadFor(dirLinks, sec, keyOf, ts) {
     if (min > 90) break;
     if (l.start_name) reach.push({ name: l.start_name, minutes: Math.max(1, Math.round(min)) });
   }
-  return { state: 'spreading', kmh: round(kmh, 0), reach };
+  // 고속도로 정체 충격파는 보통 시속 25km 이하. 그 이상은 구간 단위가 거친 탓이라 "빠르게"로만 표시
+  return { state: 'spreading', kmh: Math.min(30, round(kmh, 0)), fast: kmh > 30, reach };
 }
 
 function build(A) {
@@ -216,11 +219,13 @@ function build(A) {
 
 function insights(A) {
   const ov = A.overview();
-  if (cache && cache.ts === ov.updated_ts && Date.now() - cache.at < 5 * 60000) return cache.data;
+  const hit = cache.get(ov.updated_ts);
+  if (hit && (A.currentAsOf() || Date.now() - hit.at < 5 * 60000)) return hit.data;
   const t0 = Date.now();
   const data = build(A);
   if (Date.now() - t0 > 2000) console.log(`[분석] 정체 읽기 ${Date.now() - t0}ms`);
-  cache = { ts: ov.updated_ts, at: Date.now(), data };
+  cache.set(ov.updated_ts, { at: Date.now(), data });
+  if (cache.size > 60) cache.delete(cache.keys().next().value);
   return data;
 }
 
