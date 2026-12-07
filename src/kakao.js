@@ -1,6 +1,4 @@
-// 카카오 API (REST 키는 서버에서만 사용)
-//  - 장소 검색 : dapi.kakao.com/v2/local/search/keyword.json  (출발·도착 입력, IC·JC 좌표 찾기)
-//  - 길찾기    : apis-navi.kakaomobility.com/v1/directions      (카카오모빌리티 자동차 길찾기)
+// 카카오 로컬(장소 검색), 카카오모빌리티 길찾기
 const config = require('./config');
 const { db } = require('./db');
 const fuzzy = require('./fuzzy');
@@ -23,7 +21,7 @@ async function kget(url, timeoutMs = 15000) {
   }
 }
 
-// ── 장소 검색 ───────────────────────────────────────
+// 장소 검색
 async function keyword(query, { size = 10, x, y, radius } = {}) {
   const qs = new URLSearchParams({ query, size: String(size) });
   if (x && y) { qs.set('x', x); qs.set('y', y); qs.set('sort', radius ? 'distance' : 'accuracy'); }
@@ -35,7 +33,7 @@ async function keyword(query, { size = 10, x, y, radius } = {}) {
   }));
 }
 
-// ── IC·JC 좌표 찾기 (한 번 찾으면 DB 에 저장) ───────────
+// IC·JC 좌표 찾기 (한 번 찾으면 DB 에 저장)
 const getGeo = db.prepare('SELECT * FROM node_geo WHERE name_key = ?');
 const putGeo = db.prepare(`INSERT INTO node_geo (name_key, name, lat, lng, place_name, category, tried_at) VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(name_key) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, place_name = excluded.place_name, category = excluded.category, tried_at = excluded.tried_at`);
@@ -72,7 +70,7 @@ async function geocodeName(name, hint) {
   return best && best.s >= 5 ? best.d : null;
 }
 
-// 수집 후 조금씩: 아직 좌표가 없는 지점을 도로 순서대로 찾는다 (같은 도로의 앞 지점을 힌트로)
+// 좌표 없는 지점을 수집 때마다 일부씩 지오코딩 (같은 도로 직전 지점을 힌트로)
 let geocoding = false;
 async function geocodePending(analysis) {
   if (!enabled() || geocoding) return 0;
@@ -116,7 +114,7 @@ function geoOf(name) {
   return g && g.lat != null ? { lat: g.lat, lng: g.lng } : null;
 }
 
-// ── 길찾기 ──────────────────────────────────────────
+// 길찾기
 // traffic_state: 0 정보없음, 1 정체, 2 지체, 3 서행, 4 원활, 6 사고 통제 → 이 사이트의 등급(0~3)
 const GRADE = { 1: 3, 2: 2, 3: 2, 4: 1, 6: 3 };
 const dirCache = new Map();

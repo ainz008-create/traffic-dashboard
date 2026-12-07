@@ -1,10 +1,5 @@
-// ITS 국가교통정보센터 OPEN API (전국 고속도로)
-//  - trafficInfo : 교통소통정보 (roadName, linkId, startNodeId, endNodeId, speed, travelTime, createdDate …)
-//  - eventInfo   : 돌발상황정보 (eventType, roadName, roadNo, linkId, coordX/Y, message, startDate, endDate …)
-//
-// 월 호출 한도(기본 1000건)가 있어서 호출할 때마다 meta 에 횟수를 기록하고,
-// 남은 횟수 ÷ 남은 시간으로 다음 호출 간격을 정한다 (소통정보 2 : 돌발 1 비율, 최소 30분 / 60분).
-// 지점 이름은 응답에 없어서 표준노드링크 표(data/nodelink-ex.json)로 붙인다. 표가 없으면 이름 없이 수집만 한다.
+// ITS 국가교통정보센터 (trafficInfo, eventInfo). 월 호출 한도가 있어 간격을 자동 조절
+// AWS IP에서는 접속이 막혀 현재 미사용
 const config = require('../config');
 const { records } = require('../xml');
 const { fetchText, mask } = require('../http');
@@ -15,7 +10,7 @@ const nodelink = require('../nodelink');
 const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-// ── 호출 수 관리 ────────────────────────────────────
+// 호출 수 관리
 // 한도는 달 단위(한국 시간 기준)로 센다
 const monthKey = (d = new Date()) => {
   const k = new Date(d.getTime() + 9 * 3600e3);
@@ -25,7 +20,7 @@ const usedKey = () => `its_calls_${monthKey()}`;
 const used = () => Number(getMeta(usedKey()) || 0);
 function countCall() { setMeta(usedKey(), used() + 1); }
 
-// 이번 달 남은 시간(초). ITS_SPREAD_UNTIL 이 앞으로의 시각이면 그때까지 나눠 쓴다 (예: 평가 마감)
+// 남은 시간(초): ITS_SPREAD_UNTIL 이 있으면 그때까지, 없으면 월말까지
 function secondsLeft() {
   const now = Date.now();
   const until = Date.parse(process.env.ITS_SPREAD_UNTIL || '');
@@ -62,7 +57,7 @@ function budget() {
   };
 }
 
-// ── 호출 + 응답 해석 ────────────────────────────────
+// 호출 + 응답 해석
 function url(op, extra = {}) {
   const [minX, maxX, minY, maxY] = config.its.bbox;
   const qs = new URLSearchParams({
@@ -99,7 +94,7 @@ async function call(op, keyField, extra) {
   return r.items;
 }
 
-// ── 도로 묶기 ───────────────────────────────────────
+// 도로 묶기
 // 노선번호가 있으면 번호로, 없으면 도로명으로 묶는다
 function roadOf(item, nl) {
   const info = nl?.links[item.linkId];
@@ -147,7 +142,7 @@ async function fetchTraffic() {
   return rows;
 }
 
-// ── 돌발상황(사고·공사) ─────────────────────────────
+// 돌발상황(사고·공사)
 const upsertEvent = db.prepare(`INSERT INTO events (id, type, detail, road_name, road_no, link_id, x, y, lanes, message, start_at, end_at, first_seen, last_seen)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET detail = excluded.detail, lanes = excluded.lanes, message = excluded.message,

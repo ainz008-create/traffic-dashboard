@@ -1,6 +1,4 @@
-// 지도에 올릴 자료
-//  - segments  : 도로별 구간을 IC·JC 좌표로 이은 선 + 현재 상태 (정체 색)
-//  - directions: 카카오 길찾기 결과를 정리하고, 지나는 고속도로에 이 사이트의 분석(정체·사고·예측)을 붙인다
+// 지도용 구간 좌표, 길찾기 결과 가공
 const kakao = require('./kakao');
 const fuzzy = require('./fuzzy');
 const { db } = require('./db');
@@ -50,7 +48,7 @@ function segments(analysis) {
   return data;
 }
 
-// ── 길찾기 ──────────────────────────────────────────
+// 길찾기
 const normRoad = (s) => fuzzy.canon(s).replace(/선$/, '');
 
 function summarizeRoute(route, ourByName, analysis) {
@@ -127,7 +125,7 @@ function summarizeRoute(route, ourByName, analysis) {
   };
 }
 
-// 출발 시각별 예상: 지나는 고속도로는 이 사이트의 속도 예측 비율을 곱하고, 나머지는 그대로
+// 출발 시각별 소요: 매칭된 고속도로 구간만 예측 속도 비율 적용
 function departures(analysis, opt) {
   const factorsByRoad = new Map();
   for (const { our } of opt.secByLeg) {
@@ -172,7 +170,7 @@ function warningsOnRoute(ins, o) {
     .map((i) => ({ road: i.road, road_id: i.road_id, from: i.from, to: i.to, km: i.km, kind: i.kind, cur_spd: i.cur_spd, usual_spd: i.usual_spd, eta: i.eta, spread: i.spread, cause: i.cause }));
 }
 
-// 쉬어가기 추천: 경로 앞 정체가 도착 무렵에도 안 풀릴 전망이면, 그 앞 휴게소에서 쉬었다 가도 도착 시각이 거의 같은지 계산
+// 휴게소 대기 제안: 정체 해소 예상 시각과 도착 시각 비교
 async function restAdvice(ins, o) {
   const jam = o.jam;
   if (!jam || !jam.start) return null;

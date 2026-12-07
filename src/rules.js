@@ -1,6 +1,4 @@
-// 혼잡 판정 기준 — 한 곳에서 관리
-// 경기도 API 는 congGrade(1 원활, 2 지체, 3 정체)를 직접 주고,
-// 서울 API 는 속도만 주므로 아래 기준으로 등급을 계산한다.
+// 도로 등급별 속도 기준
 
 const RULES = {
   '101': { name: '고속도로', freeFlow: 100, slow: 70, jam: 40 },
@@ -26,7 +24,7 @@ const cleanName = (n) => {
   return v && v !== '없음' && v !== '-' ? v : null;
 };
 
-// 경기도 "도로별 소통정보"에는 본선 외에 IC 안쪽 연결로(시작=끝 이름)도 섞여 있어 분석에서 뺀다
+// IC 내부 연결로(시작=끝 이름) 제외
 const isRampLink = (l) => {
   const a = cleanName(l.start_name), b = cleanName(l.end_name);
   return !!a && a === b;

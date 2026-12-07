@@ -1,9 +1,5 @@
-// 표준노드링크(ITS 국가교통정보센터 배포)에서 고속도로·도시고속도로 링크와 지점 이름만 뽑아
-// data/nodelink-ex.json 을 만든다. (ITS 교통소통정보에는 지점 이름이 없어서 이 표로 붙인다)
-//
-// 사용법 (내 PC):  npm run build-nodelink -- "C:\traffic-dashboard\nodelink"
-//   - 폴더 안(하위 폴더 포함)에서 MOCT_LINK.dbf, MOCT_NODE.dbf 를 찾아 읽는다
-//   - 결과 파일은 몇 MB 이하라 GitHub 에 같이 올리면 서버도 그대로 쓴다
+// 표준노드링크 DBF -> data/nodelink-ex.json
+// npm run build-nodelink -- <폴더>
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../src/config');

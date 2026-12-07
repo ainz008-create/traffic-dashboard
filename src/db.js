@@ -1,4 +1,4 @@
-// SQLite 저장소 (Node 22 내장 node:sqlite 사용 → 설치할 패키지 없음)
+// SQLite (node:sqlite)
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');

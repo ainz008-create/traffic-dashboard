@@ -323,7 +323,7 @@ summary { cursor: pointer; font-size: 14px; color: var(--navy); font-weight: 600
 }
 @media (max-width: 720px) { .legs th:last-child { display: none; } }
 
-/* ── 지도앱 화면 ─────────────────────────────────── */
+/* 지도앱 화면 */
 html, body.mapapp { height: 100%; }
 body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 .mapapp .masthead { position: static; flex: none; }

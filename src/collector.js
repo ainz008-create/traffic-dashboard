@@ -1,4 +1,4 @@
-// 수집기: 도로·링크 기준정보 동기화(하루 1회) + 소통정보 주기 수집 + 도로별 집계
+// 수집기: 도로 목록 동기화(1일 1회), 소통정보 수집, 도로별 집계
 const config = require('./config');
 const { db, stmts, tx, getMeta, setMeta, prune } = require('./db');
 const { ruleFor, gradeFromSpeed, isRampLink, cleanName } = require('./rules');
@@ -88,7 +88,7 @@ function store(ts, rows, roadsById) {
       const road = roadsById.get(row.road_id);
       if (!road) continue;
       const key = linkKey(row.road_id, row.link_id);
-      // 소통정보에 들어 있는 이름·노드·길이로 링크 정보를 항상 최신으로 (경기도는 이것이 유일한 기준정보)
+      // 링크 기준정보는 소통정보 응답으로 갱신 (gg 는 별도 기준정보 없음)
       if (!road.linkKeys.has(key) || row.start_node || row.length_m) {
         stmts.upsertLink.run(key, row.road_id, row.link_id, String(row.dir ?? '0'), row.seq ?? 0,
           cleanName(row.start_name), cleanName(row.end_name), row.length_m ?? null, nowSec(), row.start_node ?? null, row.end_node ?? null);
@@ -153,9 +153,7 @@ async function collect() {
   }
 }
 
-// 한 번만 실행되는 데이터 정리 (v2)
-//  - 경기도 링크의 엉터리 방향 그룹("", 0, 1, 2)을 하나("all")로 합치고 "없음" 이름 제거
-//  - 경기도 도로 집계를 다시 계산, 도로 목록 다시 받기(누락된 도로 복구)
+// v2 마이그레이션: gg 링크 dir/seq 통일, '없음' 이름 제거, gg 집계 재계산
 function migrate() {
   if (getMeta('schema_v2')) return;
   const n = db.prepare("SELECT COUNT(*) AS n FROM links WHERE road_id LIKE 'gg:%'").get().n;
@@ -181,7 +179,7 @@ function start() {
     console.warn('[수집기] 활성화된 데이터 소스가 없습니다. .env 의 GG_API_KEY 를 확인하거나 DATA_MODE=demo 로 실행하세요.');
   }
   collect();
-  // 수집 주기 경계에 맞춰 실행 (예: 5분 → 00, 05, 10분 …) + API 반영 지연을 고려해 40초 뒤
+  // 주기 경계 + 40초에 실행 (API 반영 지연)
   const step = config.intervalMin * 60000;
   const delay = step - (Date.now() % step) + 40000;
   setTimeout(() => { collect(); setInterval(collect, step); }, delay);

@@ -1,9 +1,5 @@
-// 한국도로공사 고속도로 공공데이터 포털 OPEN API (data.ex.co.kr)
-//  - odtraffic/trafficAmountByRealtime : 콘존(IC~IC 구간)별 실시간 속도·통행시간·교통량
-//      routeName, routeNo, conzoneId(예: 0010CZE010 = 노선 0010, 방향 E, 순번 010), conzoneName("구서IC-영락IC"),
-//      vdsId, speed, timeAvg(통행시간 초), trafficAmout, grade, updownTypeCode(E 종점방향 / S 기점방향), stdDate, stdHour
-//      한 콘존에 검지기(VDS)가 여러 개면 행이 여러 개라 콘존 단위로 평균을 낸다
-//  - burstInfo/realTimeSms : 실시간 돌발상황(사고·공사)
+// 한국도로공사 data.ex.co.kr: 콘존 실시간 소통(odtraffic), 돌발(burstInfo)
+// conzoneId 예: 0010CZE010 → 노선 0010, 방향 E, 순번 010
 const config = require('../config');
 const { fetchText, mask } = require('../http');
 const { getMeta, setMeta, db } = require('../db');
@@ -102,9 +98,7 @@ async function fetchTraffic() {
       grade: gradeFromSpeed(spd, '101'),
     });
   }
-  // 콘존 이름 "A-B" 는 진행 방향 순서로 본다.
-  //  1) 양방향 이름이 똑같이 적혀 있으면(방향 구분 없는 이름) S 방향 이름을 뒤집는다
-  //  2) 순번(seq) 순서가 이름 순서와 반대로 이어지면 순번을 뒤집어 구간 띠가 진행 방향을 따르게 한다
+  // 콘존명 "A-B"는 진행 방향으로 간주. S가 E와 같은 이름이면 뒤집고, seq가 이름 순서와 반대면 seq를 뒤집음
   const groups = new Map();
   for (const r of rows) {
     const k = `${r.road_id}|${r.dir}`;
@@ -133,7 +127,7 @@ async function fetchTraffic() {
   return rows;
 }
 
-// ── 돌발상황 ─────────────────────────────────────────
+// 돌발상황
 const upsertEvent = db.prepare(`INSERT INTO events (id, type, detail, road_name, road_no, link_id, x, y, lanes, message, start_at, end_at, first_seen, last_seen)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET detail = excluded.detail, lanes = excluded.lanes, message = excluded.message,
@@ -158,7 +152,7 @@ async function fetchEvents() {
   for (const e of items) {
     if (/이벤트|홍보/.test(e.accType || '')) continue;
     const date = String(e.accDate || '').replace(/\./g, '-');
-    // 처리 상태가 '진행'이 아니면서 사흘 넘게 지난 항목은 제외 (목록에 끝난 항목이 섞여 있음)
+    // 3일 지난 항목은 처리상태가 "진행"일 때만
     const old = date && Date.parse(`${date}T00:00:00+09:00`) < Date.now() - 3 * 86400e3;
     if (old && !/진행/.test(e.accProcessNM || '')) continue;
     const lanes = [1, 2, 3, 4, 5, 6].filter((i) => e[`laneYn${i}`] === 'Y');

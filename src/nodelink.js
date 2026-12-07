@@ -1,6 +1,4 @@
-// data/nodelink-ex.json (scripts/build-nodelink.js 결과) 읽기
-//   links: { 링크ID: [시작노드, 종료노드, 길이m, 도로등급, 도로명, 노선번호] }
-//   nodes: { 노드ID: 지점 이름 }
+// data/nodelink-ex.json 로드 (links: [시작노드, 종료노드, 길이, 등급, 도로명, 노선번호])
 const fs = require('node:fs');
 const config = require('./config');
 

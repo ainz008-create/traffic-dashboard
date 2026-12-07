@@ -1,4 +1,4 @@
-// 웹서버: 정적 파일(public/) + JSON API + 백그라운드 수집기 (외부 패키지 없음)
+// HTTP 서버: public/ 정적 파일, /api/*, 수집기 실행
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +16,7 @@ const parseLatLng = (v) => {
   return lat >= 33 && lat <= 39 && lng >= 124 && lng <= 132 ? { lat, lng } : null;
 };
 
-// 출발·도착 자동완성: 이 사이트의 IC·JC(좌표를 아는 것) + 카카오 장소 검색
+// 출발/도착 자동완성: 좌표 있는 IC·JC + 카카오 장소 검색
 async function placesFor(q) {
   const ours = route.places(analysis, q, 6).map((p) => ({ type: 'ic', name: p.name, sub: p.roads.slice(0, 3).join(', '), ...(kakao.geoOf(p.name) || {}) }))
     .filter((p) => p.lat != null);
@@ -45,7 +45,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 
 function send(req, res, status, body, type, extra = {}) {
-  // 화면 파일은 매번 서버에 "바뀌었나?"를 확인(no-cache) → 코드 업데이트가 바로 반영됨
+  // 정적 파일은 no-cache (배포 직후 바로 반영)
   const headers = { 'Content-Type': type, 'Cache-Control': type.startsWith('application/json') ? 'no-store' : 'no-cache', ...extra };
   let buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
   if (/\bgzip\b/.test(req.headers['accept-encoding'] || '') && buf.length > 1024) {

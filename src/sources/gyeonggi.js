@@ -1,10 +1,5 @@
-// 경기도교통정보센터 OPEN API (openapigits.gg.go.kr)
-//  - getRoadInfoList            : 주요도로 목록 (routeId, routeNm, roadRank)
-//  - getRoadLinkTrafficInfoList : 도로별 소통정보 (linkId, 시작/종료 노드 ID·이름, spd, trvlTime, congGrade ...)
-//
-// 실제 응답을 확인해 보니 구간정보 API(getRoadLinkInfoList)의 방향(routeWay)·순서(routeSeq)는 대부분 비어 있고
-// 응답도 수십 초씩 걸려서 쓰지 않는다. 링크 목록·이름·노드는 소통정보 응답에서 바로 만들고,
-// 링크 길이는 속도 × 통행시간(spd km/h × trvlTime 초 ÷ 3.6 = m)으로 계산한다.
+// 경기도교통정보센터 API (getRoadInfoList, getRoadLinkTrafficInfoList)
+// 구간정보 API는 방향·순서가 비어 있고 느려서 안 씀. 길이 = spd * trvlTime / 3.6
 const config = require('../config');
 const { records, first } = require('../xml');
 const { fetchText, pool, mask } = require('../http');

@@ -1,7 +1,4 @@
-// ITS API 연결 확인 (호출 1회 = 월 한도에서 1건 차감)
-//   npm run check-its            → 교통소통정보 1회
-//   npm run check-its -- events  → 돌발상황정보 1회
-//   npm run check-its -- budget  → 호출하지 않고 이번 달 사용량만 보기
+// ITS API 확인 (1회 호출). 인자: traffic | events | budget
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../src/config');

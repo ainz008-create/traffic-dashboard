@@ -6,7 +6,7 @@
   const ins = { data: null, filter: 'all', sel: null };
   const route = { from: null, to: null, data: null, i: 0 };
 
-  // ── 지도 불러오기 ─────────────────────────────────
+  // 지도 불러오기
   function message(text) { const el = $('#mapMsg'); el.textContent = text; el.hidden = !text; }
 
   async function boot() {
@@ -33,7 +33,7 @@
     window.mapApi.ready = true;
   }
 
-  // ── 정체 구간 ─────────────────────────────────────
+  // 정체 구간
   const weight = () => { const lv = m.map.getLevel(); return lv >= 12 ? 2 : lv >= 10 ? 3 : lv >= 8 ? 4 : 6; };
 
   async function loadLayers() {
@@ -133,7 +133,7 @@
     }
   }
 
-  // ── 사고·공사 ─────────────────────────────────────
+  // 사고·공사
   function drawEvents(list) {
     m.events.forEach((o) => o.setMap(null));
     m.events = [];
@@ -152,7 +152,7 @@
     applyLayerVisibility();
   }
 
-  // ── 표시 핀 ───────────────────────────────────────
+  // 표시 핀
   function addMark(ll, label, group, cls = '') {
     const el = document.createElement('div');
     el.className = `pin ${cls}`;
@@ -184,7 +184,7 @@
   }
   function closeMenu() { if (m.menu) { m.menu.setMap(null); m.menu = null; } }
 
-  // ── 길찾기 ───────────────────────────────────────
+  // 길찾기
   function setPoint(which, p) {
     route[which] = p;
     $(which === 'from' ? '#rFrom' : '#rTo').value = p ? p.name : '';
@@ -371,7 +371,7 @@
     }
   });
 
-  // ── 이상 정체 ─────────────────────────────────────
+  // 이상 정체
   const KIND = { anomaly: ['평소와 다른 정체', 'k-anomaly'], recurring: ['상습 정체', 'k-usual'], usual: ['상습 정체', 'k-usual'], unknown: ['평소 자료 쌓는 중', 'k-unknown'] };
 
   // 한 정체를 문장으로: 원인 → 확산 → 해소
@@ -480,7 +480,7 @@
     }
   }
 
-  // ── 지난 시간 다시 보기 ─────────────────────────────
+  // 지난 시간 다시 보기
   const rp = { points: [], idx: 0, playing: false, timer: null, loading: null };
   const rpEl = (id) => document.getElementById(id);
 

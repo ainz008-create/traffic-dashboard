@@ -1,4 +1,4 @@
-// .env 파일을 읽어 process.env 에 채운 뒤 설정 객체를 만든다 (외부 라이브러리 없음)
+// .env 로드 + 설정
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -47,7 +47,7 @@ const config = {
     linksFile: path.join(ROOT, 'data', 'seoul-links.json'),
     intervalMin: Math.max(5, Number(env('SEOUL_INTERVAL_MIN', '10'))),
   },
-  // ITS 국가교통정보센터 (전국 고속도로). 월 호출 한도가 작아서 기본 30분 주기 + 한도 보호
+  // ITS (월 호출 한도 있음)
   its: {
     key: env('ITS_API_KEY'),
     base: env('ITS_API_BASE', 'https://openapi.its.go.kr:9443').replace(/\/$/, ''),
@@ -68,14 +68,14 @@ config.ex = {
 };
 if (config.ex.key) config.its.key = '';
 
-// 카카오 (지도 표시 JavaScript 키 + 장소 검색·길찾기 REST 키). REST 키는 서버에만 둔다
+// 카카오: JS 키는 지도용, REST 키는 서버 전용
 config.kakao = {
   jsKey: env('KAKAO_JS_KEY'),
   restKey: env('KAKAO_REST_KEY'),
   geocodePerRun: Number(env('KAKAO_GEOCODE_PER_RUN', '120')), // 수집 1회마다 좌표를 찾을 IC·JC 수
 }; // 둘 다 있으면 도로공사만 사용
 
-// 전국 고속도로 소스(도로공사·ITS)가 켜지면 경기도 API 는 도시고속도로(102)만 5분마다 수집 → 같은 도로가 두 번 나오지 않음
+// 전국 소스가 있으면 gg 는 도시고속도로(102)만 (중복 방지)
 if ((config.ex.key || config.its.key) && config.mode !== 'demo' && env('GG_KEEP_HIGHWAYS') !== '1') config.gg.ranks = ['102'];
 
 module.exports = config;

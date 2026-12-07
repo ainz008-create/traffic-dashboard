@@ -1,8 +1,4 @@
-// 서울 도시고속도로의 링크 목록(data/seoul-links.json)을 자동으로 만든다.  (npm run seoul-links)
-//  1) 도로정보 API      → 도로명 ↔ 도로 축 코드
-//  2) 도로별 링크정보 API → 축 코드별 방향·순번·링크 ID
-// 서울 API 의 정확한 서비스명이 문서에 잘 안 나와 있어서 후보 이름을 차례로 시도한다.
-// 맞는 이름을 알면 .env 의 SEOUL_ROAD_SERVICE / SEOUL_ROADLINK_SERVICE 로 지정할 수 있다.
+// 서울시 도로별 링크 목록 -> data/seoul-links.json
 const fs = require('node:fs');
 const config = require('../src/config');
 const { records, first } = require('../src/xml');

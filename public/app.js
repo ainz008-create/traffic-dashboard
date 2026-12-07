@@ -1,4 +1,4 @@
-// 수도권 고속도로 정체 분석 — 화면 (외부 라이브러리 없음, 그래프는 SVG 로 직접 그림)
+// 화면 스크립트 (차트는 SVG 직접 그림)
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v, d = 0) => (v == null ? '–' : Number(v).toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: d }));
@@ -22,7 +22,7 @@ async function getJSON(url) {
   return r.json();
 }
 
-// ── 노선 표지 ─────────────────────────────────────
+// 노선 표지
 // 경기도 routeId 의 4~9번째 자리가 고속도로 노선 번호 (1010000011 → 1번 경부, 1010000501 → 50번 영동)
 function routeNo(roadId, rank) {
   const its = String(roadId).match(/^its:(\d{1,3})$/); // ITS 는 노선번호를 그대로 id 로 씀
@@ -45,7 +45,7 @@ function mark(roadId, rank) {
   </svg>`;
 }
 
-// ── 툴팁 ──────────────────────────────────────────
+// 툴팁
 const tip = $('#tip');
 function showTip(html, x, y) {
   tip.innerHTML = html; tip.hidden = false;
@@ -67,7 +67,7 @@ function bar(c, cls) {
   return `<div class="${cls}" aria-hidden="true">${parts.map(([v, g]) => `<span style="flex:${v} 0 0;background:${gradeColor(g)}"></span>`).join('')}</div>`;
 }
 
-// ── 개요 ──────────────────────────────────────────
+// 개요
 async function loadOverview() {
   try {
     state.overview = await getJSON(withAt('/api/overview'));
@@ -151,7 +151,7 @@ function applyScope(o) {
     : '경기도교통정보센터 오픈 API (5분 간격 수집)';
 }
 
-// ── 돌발상황 (ITS) ────────────────────────────────
+// 돌발상황 (ITS)
 const evTime = (s) => {
   const m = String(s || '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/) || String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : '';
@@ -185,7 +185,7 @@ async function loadRoadEvents(roadId) {
       : '<p class="muted">진행 중인 사고·공사 없음</p>');
 }
 
-// ── 상세 ──────────────────────────────────────────
+// 상세
 function selectRoad(id, dir = null, markName = null) {
   state.roadId = id; state.dir = dir; state.mark = markName;
   showTab('roads');
@@ -196,7 +196,7 @@ function selectRoad(id, dir = null, markName = null) {
   window.mapApi?.focusRoad(id, markName);
 }
 
-// ── 패널 탭 ───────────────────────────────────────
+// 패널 탭
 function showTab(name) {
   document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
@@ -396,7 +396,7 @@ function drawChart(x, nowTs, rule) {
   const y1 = Math.ceil(Math.max(rule.slow * 1.15, ...all) * 1.08 / 10) * 10;
   const sx = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
   const sy = (v) => m.t + (1 - v / y1) * (H - m.t - m.b);
-  // 수집이 끊긴 곳은 선을 잇지 않음 (수도권 5분 수집은 30분, 전국 ITS 는 30~60분 수집이라 2시간 기준)
+  // 수집 공백은 선을 끊음 (gg 30분, its 2시간 기준)
   const gapMax = state.detail?.source === 'its' ? 7200 : 1800;
   const path = (pts) => {
     let prev = null;
@@ -469,7 +469,7 @@ function drawAdvice(a) {
     </div>`).join('');
 }
 
-// ── 목록·표 이벤트 ─────────────────────────────────
+// 목록·표 이벤트
 $('#roadList').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-id]');
   if (b) selectRoad(b.dataset.id);
@@ -491,7 +491,7 @@ $('#eventTable').addEventListener('click', (e) => {
   if (tr) selectRoad(tr.dataset.id);
 });
 
-// ── 검색 ──────────────────────────────────────────
+// 검색
 const hl = (text, q) => {
   const t = String(text ?? ''), nq = normQ(q);
   if (!nq) return esc(t);

@@ -1,11 +1,4 @@
-// 서울 열린데이터광장 TOPIS OPEN API
-//  - TrafficInfo : 링크별 실시간 속도 (링크 ID 를 넣어 1개씩 조회)
-//  - LinkInfo    : 링크 이름/시종점/길이
-// 서울 API 는 링크 ID 를 알아야 하므로 data/seoul-links.json 에 도로별 링크 목록을 둔다.
-//
-// data/seoul-links.json 형식:
-// { "roads": [ { "name": "올림픽대로", "rank": "102",
-//               "directions": { "행주대교→강일IC": ["1220003800", ...], "강일IC→행주대교": [...] } } ] }
+// 서울시 TOPIS 실시간 도로소통 (현재 미사용, 경기도 자료로 대체)
 const fs = require('node:fs');
 const config = require('../config');
 const { records } = require('../xml');

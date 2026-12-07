@@ -1,12 +1,5 @@
-// 분석·예측 모듈
-//  - overview  : 도로별 현재 상황, 정체 지수 순위, 평소 대비 비교, 정체 구간(핫스팟)
-//  - roadDetail: 구간 상태, 정체 구간, 24시간 평균속도 추이, 평소 패턴, 3시간 예측, 출발 시각 추천
-//  - search    : 도로명·IC·JC 검색
-//
-// 두 종류의 도로 자료
-//  - "순서 있는" 자료(데모·서울): 방향별로 링크 순서가 있어 구간 띠를 그린다
-//  - "순서 없는" 자료(경기도): API 의 방향·순서 필드가 비어 있어서, 링크의 시작/종료 노드 ID 로
-//    막히는 링크끼리 이어 "OO → OO 구간"을 만들고, 도로 전체는 상태 구성(원활/지체/정체 km)으로 보여준다
+// 도로별 현황, 정체 구간, 평소 패턴, 예측, 검색
+// gg 자료는 링크 순서가 없어서 노드 ID로 정체 구간을 잇는다
 const { db } = require('./db');
 const { ruleFor, GRADE_LABEL, cleanName, isRampLink, isOrderedSource } = require('./rules');
 const config = require('./config');
@@ -24,7 +17,7 @@ const round = (v, d = 1) => (v == null || !Number.isFinite(v) ? null : Math.roun
 const nowSec = () => Math.floor(Date.now() / 1000);
 const UNNAMED = '이름 없는 지점';
 
-// ── 기본 조회 ─────────────────────────────────────────
+// 기본 조회
 // 전국 소스가 켜져서 경기도 수집 대상에서 빠진 도로(경기도 고속도로)는 목록·검색에서 숨긴다
 const activeRoad = (r) => r.source !== 'gg' || config.gg.ranks.length === 0 || config.gg.ranks.includes(String(r.rank));
 function roadsMeta() {
@@ -77,7 +70,7 @@ function dirLabels(states, ordered) {
 
 const rankLabel = (rule, source) => rule.name + (source === 'seoul' ? ' · 서울시 자료' : '');
 
-// ── 평소 패턴 (같은 요일유형, 15분 구간별 평균) ─────────────
+// 평소 패턴 (같은 요일유형, 15분 구간별 평균)
 const profileCache = new Map();
 function profile(roadId, dir, refTs) {
   const today = kstDayStart(refTs);
@@ -106,9 +99,7 @@ function usualAt(p, ts) {
   return s && s.n > 0 ? { travel: s.travel / s.n, spd: s.spd / s.n, cong: s.cong / s.n, n: s.n } : null;
 }
 
-// ── 예측 (평균 속도) ───────────────────────────────────
-// 평소 패턴 × 현재 이상치(평소보다 얼마나 느린지/빠른지)를 1시간 반감 지수로 서서히 평소 쪽으로 복귀.
-// 같은 요일유형 자료가 2일치 미만이면 최근 45분 추세를 감쇠시켜 연장.
+// 예측: 평소 패턴 + 현재 편차(반감기 1시간). 평소 자료 2일 미만이면 최근 45분 추세
 function forecast(roadId, dir, nowTs, curSpd, maxSpd) {
   const p = profile(roadId, dir, nowTs);
   const base = usualAt(p, nowTs);
@@ -141,7 +132,7 @@ function forecast(roadId, dir, nowTs, curSpd, maxSpd) {
   return { method: 'trend', label: '최근 45분 추세 연장 (평소 패턴 자료 2일 미만)', steps };
 }
 
-// ── 막히는 구간 묶기 ───────────────────────────────────
+// 막히는 구간 묶기
 function finishSection(chain) {
   let km = 0, travel = 0, jam = 0;
   for (const l of chain) {
@@ -215,7 +206,7 @@ function composition(links) {
   return c;
 }
 
-// ── 개요 ──────────────────────────────────────────────
+// 개요
 const overviewCache = new Map(); // asOf(없으면 'now') → { at, data }
 function overview() {
   const ck = asOf || 'now';
@@ -282,7 +273,7 @@ function overview() {
   return data;
 }
 
-// ── 도로 상세 ──────────────────────────────────────────
+// 도로 상세
 function roadDetail(roadId) {
   const meta = db.prepare('SELECT road_id, source, name, rank FROM roads WHERE road_id = ?').get(roadId);
   if (!meta) return null;
@@ -352,9 +343,7 @@ function roadDetail(roadId) {
   return { road_id: roadId, name: meta.name, rank: meta.rank, rank_label: rankLabel(rule, meta.source), source: meta.source, ts, rule, ordered, dirs };
 }
 
-// ── 검색: 도로명 + IC·JC 등 지점 이름 ─────────────────
-// 공백을 무시하고 비교 ("수도권제1순환" = "수도권 제1순환")
-// 띄어쓰기·초성·오타·나들목/분기점 같은 다른 표현도 찾는다 (src/fuzzy.js)
+// 검색 (도로명, 지점명). 비교 규칙은 fuzzy.js
 const fuzzy = require('./fuzzy');
 
 function search(q) {
@@ -367,7 +356,7 @@ function search(q) {
   const scoreCache = new Map();
   const nodeScore = (name) => { if (!scoreCache.has(name)) scoreCache.set(name, fuzzy.score(p, name)); return scoreCache.get(name); };
 
-  // 지점: 도로마다 같은 이름의 지점을 하나로 묶고, 그 지점을 지나는(나가거나 들어오는) 링크 상태를 요약
+  // 지점별로 지나는 링크 상태 요약
   const places = [];
   for (const r of ov.roads) {
     const ordered = isOrderedSource(r.source);
@@ -411,7 +400,7 @@ function placeDetail(roadId, node) {
   };
 }
 
-// ── 다시 보기용 시간축: 최근 48시간, 10분 단위 전체 정체·지체 길이 ──
+// 다시 보기용 시간축: 최근 48시간, 10분 단위 전체 정체·지체 길이
 function timeline(hours = 48) {
   const now = nowSec();
   const rows = db.prepare('SELECT ts, road_id, dir, cong_km, slow_km FROM road_obs WHERE ts >= ? ORDER BY ts').all(now - hours * 3600);
@@ -435,7 +424,7 @@ function timeline(hours = 48) {
   return { from: now - hours * 3600, to: now, points: out };
 }
 
-// ── 돌발상황 (ITS) ─────────────────────────────────
+// 돌발상황 (ITS)
 // 가장 최근 수집에 들어 있던 것만 "현재 진행 중"으로 본다
 const EVENT_TYPE = { acc: '사고', cor: '공사', wea: '기상', ete: '기타', dis: '재난', mnt: '행사' };
 function eventLabel(type) {
