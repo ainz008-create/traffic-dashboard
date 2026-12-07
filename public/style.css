@@ -259,3 +259,10 @@ summary { cursor: pointer; font-size: 14px; color: var(--navy); font-weight: 600
   .summary tr { display: grid; grid-template-columns: 1fr 1fr; }
   .summary td { margin: -1px 0 0 -1px; }
 }
+
+/* 돌발상황 종류 표시 */
+.ev { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 12.5px; font-weight: 600; white-space: nowrap; border: 1px solid currentColor; }
+.ev-acc { color: #c42b2b; }
+.ev-cor { color: #9a6a00; }
+.ev-etc { color: #5a6474; }
+@media (prefers-color-scheme: dark) { .ev-acc { color: #ff7a7a; } .ev-cor { color: #f0c050; } .ev-etc { color: #a8b0bc; } }

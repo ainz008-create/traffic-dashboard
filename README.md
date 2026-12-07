@@ -130,6 +130,17 @@ npm run seoul-links
 > 평가일(12/18)까지 IP가 바뀌지 않도록 **탄력적 IP(Elastic IP)** 를 붙여두는 걸 권장합니다.
 > 예측 기능은 평일 데이터가 2일 이상 쌓여야 "평소 패턴" 방식으로 바뀌므로 **가능한 한 빨리 배포해서 수집을 시작**하세요.
 
+## 전국 확장 (ITS 국가교통정보센터, 선택)
+
+`.env` 에 `ITS_API_KEY` 를 넣으면 고속도로는 ITS 교통소통정보로 전국을 수집하고, 경기도 API 는 수도권 도시고속도로만 5분마다 수집한다.
+
+- 월 호출 한도(1000건)를 지키기 위해 호출할 때마다 횟수를 DB 에 기록하고, 남은 횟수 ÷ 남은 시간으로 간격을 정한다.
+  소통정보와 돌발상황을 2:1 로 나누며 최소 간격은 30분 / 60분. 사용량은 `/api/status` 의 `its` 항목이나 `npm run check-its -- budget` 으로 확인.
+- `ITS_SPREAD_UNTIL` 시각까지 남은 호출을 나눠 쓰고, 그 뒤에는 월말까지 나눠 쓴다. `ITS_RESERVE` 만큼은 남겨 둔다.
+- ITS 응답에는 지점 이름이 없어서 표준노드링크(국가교통정보센터 배포)로 붙인다.
+  zip 을 `nodelink/` 에 풀고 `npm run build-nodelink` 를 실행하면 `data/nodelink-ex.json` 이 생긴다(이 파일만 커밋).
+- 돌발상황(사고·공사)은 메인 화면 하단과 도로 상세에 표시된다.
+
 ## 데이터 출처
 - 경기도교통정보센터 OPEN API (openapigits.gg.go.kr)
 - 서울특별시 TOPIS OPEN API (data.seoul.go.kr)

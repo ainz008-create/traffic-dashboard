@@ -390,4 +390,41 @@ function placeDetail(roadId, node) {
   };
 }
 
-module.exports = { overview, roadDetail, search, placeDetail };
+// ── 돌발상황 (ITS) ─────────────────────────────────
+// 가장 최근 수집에 들어 있던 것만 "현재 진행 중"으로 본다
+const EVENT_TYPE = { acc: '사고', cor: '공사', wea: '기상', ete: '기타', dis: '재난', mnt: '행사' };
+function eventLabel(type) {
+  const t = String(type || '');
+  if (/사고/.test(t)) return '사고';
+  if (/공사|보수|작업/.test(t)) return '공사';
+  if (/기상|강설|결빙|안개|호우/.test(t)) return '기상';
+  for (const [k, v] of Object.entries(EVENT_TYPE)) if (t.toLowerCase().startsWith(k)) return v;
+  return t || '기타';
+}
+const normRoad = (s) => String(s || '').replace(/\s+/g, '').replace(/(고속도로|고속국도|선)$/, '');
+
+function events(roadId) {
+  const ts = Number(db.prepare("SELECT value FROM meta WHERE key = 'its_events_ts'").get()?.value || 0);
+  if (!ts) return { ts: null, items: [] };
+  let rows = db.prepare('SELECT * FROM events WHERE last_seen >= ? ORDER BY start_at DESC').all(ts);
+  if (roadId) {
+    const road = db.prepare('SELECT road_id, route_id, name FROM roads WHERE road_id = ?').get(roadId);
+    if (!road) return { ts, items: [] };
+    const linkIds = new Set(db.prepare('SELECT link_id FROM links WHERE road_id = ?').all(roadId).map((l) => String(l.link_id)));
+    rows = rows.filter((e) => (e.link_id && linkIds.has(e.link_id))
+      || (road.route_id && e.road_no && String(road.route_id) === e.road_no && road.road_id.startsWith('its:'))
+      || (e.road_name && normRoad(e.road_name) === normRoad(road.name)));
+  }
+  // 링크로 어느 도로인지 붙인다 (도로 목록에서 바로 열 수 있게)
+  const roadOfLink = db.prepare('SELECT road_id FROM links WHERE link_id = ? LIMIT 1');
+  return {
+    ts,
+    items: rows.slice(0, 200).map((e) => ({
+      kind: eventLabel(e.type), detail: e.detail, road_name: e.road_name, road_no: e.road_no,
+      road_id: e.link_id ? roadOfLink.get(e.link_id)?.road_id ?? null : null,
+      message: e.message, lanes: e.lanes, start_at: e.start_at, end_at: e.end_at,
+    })),
+  };
+}
+
+module.exports = { overview, roadDetail, search, placeDetail, events };

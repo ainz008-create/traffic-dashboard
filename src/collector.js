@@ -5,7 +5,7 @@ const { ruleFor, gradeFromSpeed, isRampLink, cleanName } = require('./rules');
 
 const sources = config.mode === 'demo'
   ? [require('./sources/demo')]
-  : [require('./sources/gyeonggi'), require('./sources/seoul')];
+  : [require('./sources/gyeonggi'), require('./sources/seoul'), require('./sources/its')];
 
 const status = { lastRun: null, lastOk: null, lastError: null, lastCount: 0, running: false };
 
@@ -34,6 +34,7 @@ async function syncRoads(force = false) {
     if (!force && !changed && nowSec() - last < 86400) continue;
     try {
       const roads = await src.syncRoads();
+      if (roads === null) continue; // 도로 목록을 따로 받지 않는 소스 (ITS)
       saveRoads(roads);
       setMeta(key, nowSec());
       console.log(`[수집기] ${src.label}: 도로 ${roads.length}개 동기화`);
@@ -119,9 +120,19 @@ async function collect() {
     let rows = [];
     for (const src of sources) {
       if (!src.enabled()) continue;
-      try { rows = rows.concat(await src.fetchTraffic(roads)); } catch (e) {
+      try {
+        const got = await src.fetchTraffic(roads);
+        if (got.roads?.length) saveRoads(got.roads); // 응답에서 새로 알게 된 도로 (ITS)
+        rows = rows.concat(got);
+      } catch (e) {
         console.error(`[수집기] ${src.label} 수집 실패:`, e.message);
         status.lastError = `${src.label}: ${e.message}`;
+      }
+      if (src.fetchEvents) {
+        try { await src.fetchEvents(); } catch (e) {
+          console.error(`[수집기] ${src.label} 돌발상황 실패:`, e.message);
+          status.lastError = `${src.label}: ${e.message}`;
+        }
       }
     }
     if (rows.length) {

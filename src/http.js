@@ -34,6 +34,6 @@ async function pool(items, limit, worker) {
 }
 
 // 키가 로그에 찍히지 않도록 가림
-const mask = (url) => url.replace(/(serviceKey=)[^&]+/i, '$1***').replace(/(:8088\/)[^/]+/, '$1***');
+const mask = (url) => url.replace(/(serviceKey=)[^&]+/i, '$1***').replace(/(:8088\/)[^/]+/, '$1***').replace(/(apiKey=)[^&]+/i, '$1***');
 
 module.exports = { fetchText, pool, mask };

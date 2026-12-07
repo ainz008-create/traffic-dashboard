@@ -13,6 +13,8 @@
     "seed-demo": "node --no-warnings scripts/seed-demo.js",
     "collect-once": "node --no-warnings scripts/collect-once.js",
     "check-api": "node --no-warnings scripts/check-api.js",
-    "seoul-links": "node --no-warnings scripts/seoul-links.js"
+    "seoul-links": "node --no-warnings scripts/seoul-links.js",
+    "check-its": "node --no-warnings scripts/check-its.js",
+    "build-nodelink": "node --no-warnings scripts/build-nodelink.js"
   }
 }

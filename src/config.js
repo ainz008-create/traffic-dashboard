@@ -47,6 +47,20 @@ const config = {
     linksFile: path.join(ROOT, 'data', 'seoul-links.json'),
     intervalMin: Math.max(5, Number(env('SEOUL_INTERVAL_MIN', '10'))),
   },
+  // ITS 국가교통정보센터 (전국 고속도로). 월 호출 한도가 작아서 기본 30분 주기 + 한도 보호
+  its: {
+    key: env('ITS_API_KEY'),
+    base: env('ITS_API_BASE', 'https://openapi.its.go.kr:9443').replace(/\/$/, ''),
+    type: env('ITS_ROAD_TYPE', 'ex'), // ex = 고속도로
+    bbox: list(env('ITS_BBOX', '124.5,132.0,33.0,38.7')).map(Number), // minX,maxX,minY,maxY (대한민국 전체)
+    intervalMin: Math.max(10, Number(env('ITS_INTERVAL_MIN', '30'))),
+    monthlyLimit: Number(env('ITS_MONTHLY_LIMIT', '1000')),
+    reserve: Number(env('ITS_RESERVE', '30')), // 테스트 등에 남겨 둘 호출 수
+    nodelinkFile: path.join(ROOT, 'data', 'nodelink-ex.json'),
+  },
 };
+
+// ITS 가 켜지면 고속도로는 ITS(전국)가 맡고, 경기도 API 는 도시고속도로(102)만 5분마다 수집 → 같은 도로가 두 번 나오지 않음
+if (config.its.key && config.mode !== 'demo' && env('GG_KEEP_HIGHWAYS') !== '1') config.gg.ranks = ['102'];
 
 module.exports = config;

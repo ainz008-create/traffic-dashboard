@@ -4,3 +4,4 @@ data/*.db
 data/*.db-*
 *.log
 data/api-samples/
+nodelink/

@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS road_obs (
 CREATE INDEX IF NOT EXISTS idx_road_obs ON road_obs(road_id, dir, ts);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY, type TEXT, detail TEXT, road_name TEXT, road_no TEXT, link_id TEXT,
+  x REAL, y REAL, lanes TEXT, message TEXT, start_at TEXT, end_at TEXT, first_seen INTEGER, last_seen INTEGER
+);
 `);
 
 // v2: 링크의 시작/종료 노드 ID (경기도 자료는 방향·순서 필드가 비어 있어 노드 연결로 구간을 잇는다)
@@ -100,6 +104,7 @@ function prune(retentionDays) {
   const cutoff = Math.floor(Date.now() / 1000) - retentionDays * 86400;
   db.prepare('DELETE FROM obs WHERE ts < ?').run(cutoff);
   db.prepare('DELETE FROM road_obs WHERE ts < ?').run(cutoff);
+  db.prepare('DELETE FROM events WHERE last_seen < ?').run(Math.floor(Date.now() / 1000) - 3 * 86400);
 }
 
 module.exports = { db, stmts, tx, getMeta, setMeta, prune };

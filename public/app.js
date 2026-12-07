@@ -22,6 +22,8 @@ async function getJSON(url) {
 // ── 노선 표지 ─────────────────────────────────────
 // 경기도 routeId 의 4~9번째 자리가 고속도로 노선 번호 (1010000011 → 1번 경부, 1010000501 → 50번 영동)
 function routeNo(roadId, rank) {
+  const its = String(roadId).match(/^its:(\d{1,3})$/); // ITS 는 노선번호를 그대로 id 로 씀
+  if (its) return Number(its[1]) || null;
   const m = String(roadId).match(/^gg:(\d{10})$/);
   if (!m || String(rank) !== '101') return null;
   const n = parseInt(m[1].slice(3, 9), 10);
@@ -74,6 +76,8 @@ async function loadOverview() {
   renderHeadline(o);
   renderRoadList();
   renderHotspots(o);
+  applyScope(o);
+  loadEvents();
   if (!state.roadId && o.roads[0]) selectRoad(o.roads[0].road_id);
   else if (state.roadId) loadDetail();
 }
@@ -91,7 +95,7 @@ function renderHeadline(o) {
     ['평균 속도', `${fmt(k.avg_spd)}km/h`, '거리 가중 평균'],
     ['정체 최다 도로', esc(k.worst?.name ?? '–'), `${o.roads.length}개 도로 중`],
   ];
-  $('#headline').innerHTML = `<table class="summary"><caption>수도권 고속도로 현황</caption><tbody><tr>
+  $('#headline').innerHTML = `<table class="summary"><caption>${o.roads.some((r) => r.source === 'its') ? '전국 고속도로·수도권 도시고속도로 현황' : '수도권 고속도로 현황'}</caption><tbody><tr>
     ${cells.map(([l, v, n]) => `<td><span class="lbl">${l}</span><span class="val">${v}</span>${n ? `<span class="note">${n}</span>` : ''}</td>`).join('')}
   </tr></tbody></table>`;
 }
@@ -127,6 +131,51 @@ function renderHotspots(o) {
       <td><span class="place">${esc(h.from)}</span><span class="arrow">→</span><span class="place">${esc(h.to)}</span></td>
       <td class="num">${km(h.km)}</td><td class="num">${fmt(h.avg_spd)}km/h</td>
     </tr>`).join('');
+}
+
+// 전국(ITS) 자료가 들어오면 제목·필터 이름을 바꾼다
+function applyScope(o) {
+  const national = o.roads.some((r) => r.source === 'its');
+  const title = national ? '고속도로 정체 분석' : '수도권 고속도로 정체 분석';
+  $('.brand').textContent = title;
+  document.title = title;
+  $('#sources').textContent = national
+    ? '경기도교통정보센터(수도권 도시고속도로, 5분 간격), ITS 국가교통정보센터(전국 고속도로·돌발상황, 30분 이상 간격)'
+    : '경기도교통정보센터 오픈 API (5분 간격 수집)';
+}
+
+// ── 돌발상황 (ITS) ────────────────────────────────
+const evTime = (s) => {
+  const m = String(s || '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/) || String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : '';
+};
+const evRow = (e, withRoad) => `<tr${e.road_id ? ` class="clickable" data-id="${esc(e.road_id)}"` : ''}>
+  <td><span class="ev ev-${e.kind === '사고' ? 'acc' : e.kind === '공사' ? 'cor' : 'etc'}">${esc(e.kind)}</span></td>
+  ${withRoad ? `<td>${esc(e.road_name || '–')}</td>` : ''}
+  <td>${esc(e.message || e.detail || '')}${e.lanes ? ` <span class="muted">(${esc(e.lanes)})</span>` : ''}</td>
+  <td class="num">${evTime(e.start_at)}</td></tr>`;
+
+async function loadEvents() {
+  const sec = $('#events');
+  let r;
+  try { r = await getJSON('/api/events'); } catch { return; }
+  if (!r.ts) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const items = [...r.items].sort((a, b) => (a.kind === '사고' ? 0 : 1) - (b.kind === '사고' ? 0 : 1));
+  $('#eventsNote').textContent = `${hhmm(r.ts)} 기준, 사고 ${items.filter((e) => e.kind === '사고').length}건 · 공사 ${items.filter((e) => e.kind === '공사').length}건 · 전체 ${items.length}건`;
+  $('#eventTable tbody').innerHTML = items.slice(0, 30).map((e) => evRow(e, true)).join('')
+    || '<tr><td colspan="4" class="muted">진행 중인 사고·공사 없음</td></tr>';
+}
+
+async function loadRoadEvents(roadId) {
+  let r;
+  try { r = await getJSON(`/api/events?road=${encodeURIComponent(roadId)}`); } catch { return; }
+  const el = $('#roadEvents');
+  if (!el || state.roadId !== roadId || !r.ts) return;
+  el.hidden = false;
+  el.innerHTML = `<h2>사고·공사 <span class="muted" style="font-weight:400;font-size:14px">${r.items.length}건</span></h2>`
+    + (r.items.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>종류</th><th>내용</th><th class="num">시작</th></tr></thead><tbody>${r.items.map((e) => evRow(e, false)).join('')}</tbody></table></div>`
+      : '<p class="muted">진행 중인 사고·공사 없음</p>');
 }
 
 // ── 상세 ──────────────────────────────────────────
@@ -207,7 +256,12 @@ function renderDetail() {
       <h2>정체·지체 구간${sec.length ? ` <span class="muted" style="font-weight:400;font-size:14px">${sec.length}곳</span>` : ''}</h2>
       ${sec.length ? secTable(sec.slice(0, SHOW).map(secRow).join('')) : '<p class="muted">정체 구간 없음</p>'}
       ${sec.length > SHOW ? `<details class="more"><summary>나머지 ${sec.length - SHOW}곳</summary>${secTable(sec.slice(SHOW).map(secRow).join(''))}</details>` : ''}
-      ${!ordered ? '<p class="source-note">경기도 자료에는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. IC 주변 일반도로가 일부 포함될 수 있음.</p>' : ''}
+      ${!ordered ? `<p class="source-note">${d.source === 'its'
+        ? 'ITS 자료는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. 30분 이상 간격으로 수집.'
+        : '경기도 자료에는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. IC 주변 일반도로가 일부 포함될 수 있음.'}</p>` : ''}
+    </div>
+
+    <div class="block" id="roadEvents" hidden>
     </div>
 
     <div class="block">
@@ -239,6 +293,7 @@ function renderDetail() {
   if (ordered) drawStrip(x);
   drawChart(x, d.ts, d.rule);
   if (x.advice) drawAdvice(x.advice);
+  loadRoadEvents(d.road_id);
   renderFocus();
 }
 
@@ -313,11 +368,12 @@ function drawChart(x, nowTs, rule) {
   const y1 = Math.ceil(Math.max(rule.slow * 1.15, ...all) * 1.08 / 10) * 10;
   const sx = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
   const sy = (v) => m.t + (1 - v / y1) * (H - m.t - m.b);
-  // 수집이 30분 넘게 끊긴 곳은 선을 잇지 않음
+  // 수집이 끊긴 곳은 선을 잇지 않음 (수도권 5분 수집은 30분, 전국 ITS 는 30~60분 수집이라 2시간 기준)
+  const gapMax = state.detail?.source === 'its' ? 7200 : 1800;
   const path = (pts) => {
     let prev = null;
     return pts.filter((p) => p.ts >= x0 && p.ts <= x1 && p.avg_spd != null).map((p) => {
-      const cmd = prev && p.ts - prev.ts <= 1800 ? 'L' : 'M';
+      const cmd = prev && p.ts - prev.ts <= gapMax ? 'L' : 'M';
       prev = p;
       return `${cmd}${sx(p.ts).toFixed(1)},${sy(p.avg_spd).toFixed(1)}`;
     }).join('');
@@ -402,6 +458,10 @@ document.querySelector('.seg').addEventListener('click', (e) => {
   renderRoadList();
 });
 $('#refresh').addEventListener('click', loadOverview);
+$('#eventTable').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) { selectRoad(tr.dataset.id); $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+});
 
 // ── 검색 ──────────────────────────────────────────
 const hl = (text, q) => {

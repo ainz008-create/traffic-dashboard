@@ -37,10 +37,12 @@ const server = http.createServer((req, res) => {
       const d = analysis.placeDetail(url.searchParams.get('road') || '', url.searchParams.get('node') || '');
       return d ? json(req, res, 200, d) : json(req, res, 404, { error: '지점을 찾을 수 없습니다' });
     }
+    if (url.pathname === '/api/events') return json(req, res, 200, analysis.events(url.searchParams.get('road') || ''));
     if (url.pathname === '/api/status') {
       return json(req, res, 200, {
         mode: config.mode, interval_min: config.intervalMin,
         sources: collector.sources.map((s) => ({ name: s.name, label: s.label, enabled: s.enabled() })),
+        its: collector.sources.find((s) => s.name === 'its')?.budget?.() ?? null,
         collector: collector.status, last_collect_ts: Number(getMeta('last_collect_ts') || 0) || null,
       });
     }

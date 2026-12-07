@@ -33,6 +33,7 @@ const isRampLink = (l) => {
 };
 
 // 방향·순서가 의미 있는 자료인지 (경기도 자료는 아님 → 노드 연결로 구간을 잇는다)
-const isOrderedSource = (source) => source !== 'gg';
+// 경기도·ITS 자료는 링크 순서가 없어서 지점(노드) 연결로 구간을 묶는다
+const isOrderedSource = (source) => source !== 'gg' && source !== 'its';
 
 module.exports = { RULES, ruleFor, gradeFromSpeed, GRADE_LABEL, cleanName, isRampLink, isOrderedSource };

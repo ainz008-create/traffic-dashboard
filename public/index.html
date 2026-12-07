@@ -6,7 +6,7 @@
   <title>수도권 고속도로 정체 분석</title>
   <meta name="description" content="서울·경기 고속도로와 도시고속도로의 지금 정체 상황, 평소와의 차이, 3시간 예측">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <header class="masthead">
@@ -57,16 +57,27 @@
         </table>
       </div>
     </section>
+
+    <section class="hot" id="events" hidden>
+      <h2>사고·공사</h2>
+      <p class="hint" id="eventsNote"></p>
+      <div class="table-wrap">
+        <table class="table" id="eventTable">
+          <thead><tr><th>종류</th><th>도로</th><th>내용</th><th class="num">시작</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <footer class="foot">
-    <p>자료: <span id="sources">경기도교통정보센터, 서울시 TOPIS 오픈 API</span> (5분 간격 수집)</p>
-    <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만. 경기도 자료는 제공 혼잡등급 사용, IC 내부 연결로 제외.</p>
+    <p>자료: <span id="sources">경기도교통정보센터 오픈 API (5분 간격 수집)</span></p>
+    <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만. 경기도 자료는 제공 혼잡등급 사용, IC 내부 연결로 제외. ITS 자료는 속도로 판정.</p>
     <p>용어: 도로(예: 경부고속도로) 안에 여러 구간(예: 판교JC → 양재IC)이 있고, 구간의 시작·끝을 지점이라 함. IC·JC가 아닌 지점은 번지수, 행정구역 경계 등 국가 표준 지점 이름으로 표시됨.</p>
     <p>예측: 요일유형(평일·토·일)별 15분 단위 평균 속도에 현재 편차를 더하고, 편차는 1시간마다 절반으로 감소한다고 가정.</p>
   </footer>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>
