@@ -207,7 +207,7 @@ function renderDetail() {
       <h2>정체·지체 구간${sec.length ? ` <span class="muted" style="font-weight:400;font-size:14px">${sec.length}곳</span>` : ''}</h2>
       ${sec.length ? secTable(sec.slice(0, SHOW).map(secRow).join('')) : '<p class="muted">정체 구간 없음</p>'}
       ${sec.length > SHOW ? `<details class="more"><summary>나머지 ${sec.length - SHOW}곳</summary>${secTable(sec.slice(SHOW).map(secRow).join(''))}</details>` : ''}
-      ${!ordered ? '<p class="source-note">경기도 자료는 방향·순서 정보가 없어 연결된 링크(앞 링크 종점 = 다음 링크 시점)를 이어 구간을 만듦. IC 주변 일반도로가 일부 포함될 수 있음.</p>' : ''}
+      ${!ordered ? '<p class="source-note">경기도 자료에는 방향·순서 정보가 없어, 한 구간의 끝 지점이 다음 구간의 시작 지점과 같으면 이어서 하나의 정체 구간으로 묶음. IC 주변 일반도로가 일부 포함될 수 있음.</p>' : ''}
     </div>
 
     <div class="block">
@@ -226,7 +226,7 @@ function renderDetail() {
     </div>` : ''}
 
     <div class="block">
-      <details><summary>전체 링크 ${x.links.length}개</summary>
+      <details><summary>세부 구간 ${x.links.length}개</summary>
         <div class="table-wrap"><table class="table"><thead><tr><th>상태</th><th>구간</th><th class="num">길이</th><th class="num">속도</th></tr></thead><tbody>
         ${x.links.map((l) => `<tr><td>${chip(l.grade)}</td><td>${esc(l.from)}<span class="arrow">→</span>${esc(l.to)}</td><td class="num">${km(l.km)}</td><td class="num">${l.spd == null ? '–' : `${fmt(l.spd)}km/h`}</td></tr>`).join('')}
         </tbody></table></div></details>
@@ -252,7 +252,7 @@ async function renderFocus() {
   if (state.mark !== name || state.roadId !== road) return;
   const rows = p?.links ?? [];
   el.innerHTML = `<div class="focus" role="status">
-    <div class="focus-head"><p>검색 지점: <b>${esc(name)}</b></p><button type="button" class="linkbtn" id="focusClear">닫기</button></div>
+    <div class="focus-head"><p>검색 지점: <b>${esc(name)}</b> <span class="muted">(${esc(state.detail?.name ?? '')})</span></p><button type="button" class="linkbtn" id="focusClear">닫기</button></div>
     ${rows.length ? `<table class="table"><tbody>${rows.map((l) => `<tr>
       <td>${chip(l.grade)}</td>
       <td><span class="place">${esc(l.from)}</span><span class="arrow">→</span><span class="place">${esc(l.to)}</span></td>
@@ -329,14 +329,14 @@ function drawChart(x, nowTs, rule) {
   const KST = 9 * 3600;
   const xs = W < 560 ? 21600 : 10800;
   for (let t = Math.ceil((x0 + KST) / xs) * xs - KST; t <= x1; t += xs) xTicks.push(t);
-  const thr = [[rule.slow, `지체 ${rule.slow}`], [rule.jam, `정체 ${rule.jam}`]];
+  const thr = [[rule.slow, `원활 기준 ${rule.slow}km/h`], [rule.jam, `정체 기준 ${rule.jam}km/h`]];
   const navy = css('--navy');
 
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="평균 속도 추이와 3시간 예측">
     ${yTicks.map((v) => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${m.l - 8}" y="${sy(v) + 4}" text-anchor="end">${v}km/h</text>`).join('')}
     <line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}"/>
     ${xTicks.map((t) => `<text x="${sx(t)}" y="${H - 8}" text-anchor="middle">${hhmm(t)}</text>`).join('')}
-    ${thr.map(([v, label]) => `<line class="thr" x1="${m.l}" x2="${W - m.r}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${W - m.r}" y="${sy(v) - 4}" text-anchor="end">${label}</text>`).join('')}
+    ${thr.map(([v, label]) => `<line class="thr" x1="${m.l}" x2="${W - m.r}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${m.l + 6}" y="${sy(v) - 4}">${label}</text>`).join('')}
     <line class="now" x1="${sx(nowTs)}" x2="${sx(nowTs)}" y1="${m.t}" y2="${H - m.b}"/>
     <text x="${sx(nowTs) + 5}" y="${m.t + 4}">지금</text>
     <path class="usual" d="${path(usual)}"/>
@@ -488,7 +488,7 @@ async function runSearch() {
     + (d.places.length ? `<div class="grp">IC·JC·지점</div>` + d.places.map((p) => `
       <button type="button" data-id="${esc(p.road_id)}" data-dir="${esc(p.dir ?? '')}" data-mark="${esc(p.node)}">
         ${mark(p.road_id, rank.get(p.road_id))}<span class="t">${hl(p.node, q)}</span>${chip(p.grade)}
-        <span class="d">${esc(p.road)}${p.dir_label ? ` ${esc(p.dir_label)}` : ''} | 연결 링크 ${p.links}개${p.min_spd != null ? `, ${p.min_spd === p.max_spd ? fmt(p.min_spd) : `${fmt(p.min_spd)}~${fmt(p.max_spd)}`}km/h` : ''}</span>
+        <span class="d">${esc(p.road)}${p.dir_label ? ` ${esc(p.dir_label)}` : ''} | 이 지점을 지나는 구간 ${p.links}개${p.min_spd != null ? `, ${p.min_spd === p.max_spd ? fmt(p.min_spd) : `${fmt(p.min_spd)}~${fmt(p.max_spd)}`}km/h` : ''}</span>
       </button>`).join('') : '');
   box.hidden = false;
 }
