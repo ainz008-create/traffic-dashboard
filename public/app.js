@@ -24,6 +24,8 @@ async function getJSON(url) {
 function routeNo(roadId, rank) {
   const its = String(roadId).match(/^its:(\d{1,3})$/); // ITS 는 노선번호를 그대로 id 로 씀
   if (its) return Number(its[1]) || null;
+  const ex = String(roadId).match(/^ex:(\d{3,4})$/); // 도로공사 노선코드 = 번호 × 10 (0010 → 1, 0500 → 50)
+  if (ex) { const n = parseInt(ex[1], 10); return n % 10 === 0 ? n / 10 : n; }
   const m = String(roadId).match(/^gg:(\d{10})$/);
   if (!m || String(rank) !== '101') return null;
   const n = parseInt(m[1].slice(3, 9), 10);
@@ -95,7 +97,7 @@ function renderHeadline(o) {
     ['평균 속도', `${fmt(k.avg_spd)}km/h`, '거리 가중 평균'],
     ['정체 최다 도로', esc(k.worst?.name ?? '–'), `${o.roads.length}개 도로 중`],
   ];
-  $('#headline').innerHTML = `<table class="summary"><caption>${o.roads.some((r) => r.source === 'its') ? '전국 고속도로·수도권 도시고속도로 현황' : '수도권 고속도로 현황'}</caption><tbody><tr>
+  $('#headline').innerHTML = `<table class="summary"><caption>${o.roads.some((r) => r.source === 'its' || r.source === 'ex') ? (o.roads.some((r) => r.source === 'gg') ? '전국 고속도로·수도권 도시고속도로 현황' : '전국 고속도로 현황') : '수도권 고속도로 현황'}</caption><tbody><tr>
     ${cells.map(([l, v, n]) => `<td><span class="lbl">${l}</span><span class="val">${v}</span>${n ? `<span class="note">${n}</span>` : ''}</td>`).join('')}
   </tr></tbody></table>`;
 }
@@ -135,12 +137,14 @@ function renderHotspots(o) {
 
 // 전국(ITS) 자료가 들어오면 제목·필터 이름을 바꾼다
 function applyScope(o) {
-  const national = o.roads.some((r) => r.source === 'its');
+  const national = o.roads.some((r) => r.source === 'its' || r.source === 'ex');
   const title = national ? '고속도로 정체 분석' : '수도권 고속도로 정체 분석';
   $('.brand').textContent = title;
   document.title = title;
   $('#sources').textContent = national
-    ? '경기도교통정보센터(수도권 도시고속도로, 5분 간격), ITS 국가교통정보센터(전국 고속도로·돌발상황, 30분 이상 간격)'
+    ? (o.roads.some((r) => r.source === 'ex')
+      ? '경기도교통정보센터(수도권 도시고속도로, 5분 간격), 한국도로공사 고속도로 공공데이터(전국 고속도로·돌발상황, 10분 간격)'
+      : '경기도교통정보센터(수도권 도시고속도로, 5분 간격), ITS 국가교통정보센터(전국 고속도로·돌발상황, 30분 이상 간격)')
     : '경기도교통정보센터 오픈 API (5분 간격 수집)';
 }
 

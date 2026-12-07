@@ -60,7 +60,15 @@ const config = {
   },
 };
 
-// ITS 가 켜지면 고속도로는 ITS(전국)가 맡고, 경기도 API 는 도시고속도로(102)만 5분마다 수집 → 같은 도로가 두 번 나오지 않음
-if (config.its.key && config.mode !== 'demo' && env('GG_KEEP_HIGHWAYS') !== '1') config.gg.ranks = ['102'];
+// 한국도로공사 (전국 고속도로 콘존별 실시간 속도)
+config.ex = {
+  key: env('EX_API_KEY'),
+  base: env('EX_API_BASE', 'https://data.ex.co.kr/openapi').replace(/\/$/, ''),
+  intervalMin: Math.max(5, Number(env('EX_INTERVAL_MIN', '10'))), // 응답이 커서 기본 10분
+};
+if (config.ex.key) config.its.key = ''; // 둘 다 있으면 도로공사만 사용
+
+// 전국 고속도로 소스(도로공사·ITS)가 켜지면 경기도 API 는 도시고속도로(102)만 5분마다 수집 → 같은 도로가 두 번 나오지 않음
+if ((config.ex.key || config.its.key) && config.mode !== 'demo' && env('GG_KEEP_HIGHWAYS') !== '1') config.gg.ranks = ['102'];
 
 module.exports = config;

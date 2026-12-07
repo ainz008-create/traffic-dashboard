@@ -412,16 +412,19 @@ function events(roadId) {
     if (!road) return { ts, items: [] };
     const linkIds = new Set(db.prepare('SELECT link_id FROM links WHERE road_id = ?').all(roadId).map((l) => String(l.link_id)));
     rows = rows.filter((e) => (e.link_id && linkIds.has(e.link_id))
-      || (road.route_id && e.road_no && String(road.route_id) === e.road_no && road.road_id.startsWith('its:'))
+      || (road.route_id && e.road_no && String(road.route_id) === e.road_no && /^(its|ex):/.test(road.road_id))
       || (e.road_name && normRoad(e.road_name) === normRoad(road.name)));
   }
   // 링크로 어느 도로인지 붙인다 (도로 목록에서 바로 열 수 있게)
   const roadOfLink = db.prepare('SELECT road_id FROM links WHERE link_id = ? LIMIT 1');
+  const natRoads = db.prepare("SELECT road_id, route_id, name FROM roads WHERE source IN ('ex', 'its')").all();
+  const roadOf = (e) => (e.link_id ? roadOfLink.get(e.link_id)?.road_id : null)
+    ?? natRoads.find((r) => (e.road_no && r.route_id === e.road_no) || (e.road_name && normRoad(r.name) === normRoad(e.road_name)))?.road_id ?? null;
   return {
     ts,
     items: rows.slice(0, 200).map((e) => ({
       kind: eventLabel(e.type), detail: e.detail, road_name: e.road_name, road_no: e.road_no,
-      road_id: e.link_id ? roadOfLink.get(e.link_id)?.road_id ?? null : null,
+      road_id: roadOf(e),
       message: e.message, lanes: e.lanes, start_at: e.start_at, end_at: e.end_at,
     })),
   };

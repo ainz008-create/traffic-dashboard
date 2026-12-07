@@ -5,7 +5,7 @@ const { ruleFor, gradeFromSpeed, isRampLink, cleanName } = require('./rules');
 
 const sources = config.mode === 'demo'
   ? [require('./sources/demo')]
-  : [require('./sources/gyeonggi'), require('./sources/seoul'), require('./sources/its')];
+  : [require('./sources/gyeonggi'), require('./sources/seoul'), require('./sources/its'), require('./sources/ex')];
 
 const status = { lastRun: null, lastOk: null, lastError: null, lastCount: 0, running: false };
 

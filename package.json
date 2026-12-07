@@ -15,6 +15,7 @@
     "check-api": "node --no-warnings scripts/check-api.js",
     "seoul-links": "node --no-warnings scripts/seoul-links.js",
     "check-its": "node --no-warnings scripts/check-its.js",
-    "build-nodelink": "node --no-warnings scripts/build-nodelink.js"
+    "build-nodelink": "node --no-warnings scripts/build-nodelink.js",
+    "check-ex": "node --no-warnings scripts/check-ex.js"
   }
 }
