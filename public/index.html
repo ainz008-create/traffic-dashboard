@@ -6,7 +6,7 @@
   <title>고속도로 이상 정체 탐지</title>
   <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=12">
+  <link rel="stylesheet" href="/style.css?v=13">
 </head>
 <body class="mapapp">
   <header class="masthead">
@@ -74,6 +74,7 @@
       <section class="pane" data-pane="roads" hidden>
         <div id="roadsView">
           <section class="headline" id="headline" aria-live="polite"></section>
+          <section class="pt" id="ptAll"></section>
           <div class="roads-head">
             <h2>도로별 혼잡 순위</h2>
             <div class="seg" role="tablist" aria-label="도로 종류">
@@ -157,7 +158,8 @@
   </div>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=14"></script>
+  <script src="/pattern.js?v=1"></script>
   <script src="/map.js?v=3"></script>
 </body>
 </html>

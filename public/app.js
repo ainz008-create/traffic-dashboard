@@ -202,6 +202,7 @@ function showTab(name) {
   document.querySelectorAll('.pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
   document.body.dataset.tab = name;
   if (name === 'insights') window.mapApi?.showInsights?.();
+  if (name === 'roads' && !$('#ptAll').dataset.done) { $('#ptAll').dataset.done = '1'; Pattern.mount($('#ptAll'), { title: '요일·시간대 패턴 (전체 도로)' }); }
 }
 document.querySelector('.ptabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
@@ -300,6 +301,8 @@ function renderDetail() {
       ${x.forecast ? `<p class="chart-note">예측 방법: ${esc(x.forecast.label)}</p>` : ''}
     </div>
 
+    <div class="block pt" id="ptRoad"></div>
+
     ${x.advice ? `<div class="block">
       <h2>출발 시각별 예상 소요시간</h2>
       <p class="muted" style="margin:4px 0 12px;font-size:14px">기준: ${esc(x.advice.basis)}</p>
@@ -321,6 +324,7 @@ function renderDetail() {
   if (ordered) drawStrip(x);
   drawChart(x, d.ts, d.rule);
   if (x.advice) drawAdvice(x.advice);
+  if (typeof Pattern !== 'undefined') Pattern.mount($('#ptRoad'), { road: d.road_id, dir: x.dir, title: `요일·시간대 패턴${d.dirs.length > 1 ? ` (${x.label})` : ''}` });
   loadRoadEvents(d.road_id);
   renderFocus();
 }

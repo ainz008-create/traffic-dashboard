@@ -478,3 +478,26 @@ body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 #updated.replay-on { color: #6a3fb5; font-weight: 700; }
 @media (max-width: 860px) { .replay { width: calc(100% - 24px); bottom: 48px; } .rp-quick { margin-left: 0; } }
+
+/* 요일·시간대 패턴 */
+.pt { margin: 6px 0 18px; }
+.pt h2 { font-size: 15px; margin: 0 0 4px; }
+.pt h3 { font-size: 14px; margin: 14px 0 2px; }
+.pt-note { font-size: 12.5px; color: var(--ink-2); margin: 0 0 8px; line-height: 1.5; }
+.pt svg { display: block; max-width: 100%; height: auto; }
+.pt .ax { font-size: 10.5px; fill: var(--ink-3); }
+.pt .ax.on { fill: var(--ink); font-weight: 700; }
+.pt .ttl { font-size: 11.5px; fill: var(--ink-2); }
+.pt rect[data-r] { cursor: pointer; }
+.pt-legend, .pt-legend2 { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--ink-2); margin-top: 6px; align-items: center; }
+.pt-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+.pt-legend i.none { background: repeating-linear-gradient(45deg, var(--panel) 0 3px, var(--line) 3px 5px); }
+.pt-legend2 .ln { display: inline-block; width: 18px; border-top: 2px solid var(--navy); margin-right: 4px; vertical-align: middle; }
+.pt-legend2 .ln.recent { border-top: 2px dashed #e08a00; }
+.pt-sum { font-size: 13.5px; margin: 2px 0 0; }
+.pt-chart { margin-top: 8px; }
+.pt .gl { stroke: var(--line); stroke-width: 1; }
+.pt .ln-avg { fill: none; stroke: var(--navy); stroke-width: 2; }
+.pt .ln-recent { fill: none; stroke: #e08a00; stroke-width: 2; stroke-dasharray: 5 3; }
+.pt .cross { stroke: var(--ink-3); stroke-width: 1; }
+.pt-table { margin-top: 8px; font-size: 13px; }

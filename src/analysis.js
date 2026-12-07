@@ -400,6 +400,62 @@ function placeDetail(roadId, node) {
   };
 }
 
+// 요일 x 시간 패턴 (최근 4주). roadId 없으면 전체 도로 합산
+const patternCache = new Map();
+function pattern(roadId, dir) {
+  const ck = `${roadId || 'all'}|${dir || 'all'}`;
+  const hit = patternCache.get(ck);
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.data;
+  const since = nowSec() - 28 * 86400;
+  const active = new Set(roadsMeta().map((r) => r.road_id));
+  const rows = roadId
+    ? db.prepare(`SELECT ts, dir, avg_spd, cong_km, slow_km, total_km, travel_min, vol FROM road_obs WHERE road_id = ? AND ts >= ?${dir ? ' AND dir = ?' : ''}`)
+      .all(...[roadId, since, ...(dir ? [dir] : [])]).map((r) => ({ ...r, road_id: roadId }))
+    : db.prepare('SELECT ts, road_id, dir, avg_spd, cong_km, slow_km, total_km, travel_min, vol FROM road_obs WHERE ts >= ?').all(since).filter((r) => active.has(r.road_id));
+
+  // 10분 단위로 묶어 도로·방향 값 합산 (수집 주기가 달라도 같은 칸에 들어가게)
+  const buckets = new Map();
+  for (const r of rows) {
+    if (!(r.total_km > 0)) continue;
+    const b = Math.floor(r.ts / 600) * 600;
+    if (!buckets.has(b)) buckets.set(b, new Map());
+    buckets.get(b).set(`${r.road_id}|${r.dir}`, r);
+  }
+  const wd = (ts) => (kstDate(ts).getUTCDay() + 6) % 7; // 0 월 ... 6 일
+  const hr = (ts) => kstDate(ts).getUTCHours();
+  const cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ n: 0, idx: 0, spd: 0, vol: 0, days: new Set() })));
+  const byDate = new Map(); // 날짜 → 24시간 [{n, idx, spd, vol}]
+  for (const [b, m] of buckets) {
+    let cong = 0, slow = 0, km = 0, travel = 0, vol = 0;
+    for (const r of m.values()) { cong += r.cong_km; slow += r.slow_km; km += r.total_km; travel += r.travel_min || 0; vol += r.vol || 0; }
+    if (km <= 0) continue;
+    const v = { idx: ((cong + 0.5 * slow) / km) * 100, spd: travel > 0 ? km / (travel / 60) : null, vol: vol / km };
+    const c = cells[wd(b)][hr(b)];
+    c.n++; c.idx += v.idx; c.spd += v.spd || 0; c.vol += v.vol; c.days.add(kstDayStart(b));
+    const day = kstDayStart(b);
+    if (!byDate.has(day)) byDate.set(day, Array.from({ length: 24 }, () => ({ n: 0, idx: 0, spd: 0, vol: 0 })));
+    const d = byDate.get(day)[hr(b)];
+    d.n++; d.idx += v.idx; d.spd += v.spd || 0; d.vol += v.vol;
+  }
+  const avg = (c) => (c.n ? { idx: round(c.idx / c.n, 0), spd: round(c.spd / c.n, 0), vol: c.vol / c.n } : null);
+  const grid = cells.map((row) => row.map((c) => (c.n ? { ...avg(c), days: c.days.size } : null)));
+  // 교통량은 단위가 소스마다 달라 이 범위 안 최댓값 = 100 인 상대값으로
+  const maxVol = Math.max(1e-9, ...grid.flat().filter(Boolean).map((c) => c.vol));
+  for (const row of grid) for (const c of row) if (c) c.vol = round((c.vol / maxVol) * 100, 0);
+  // 요일별 가장 최근 날짜의 시간대 값
+  const recent = Array.from({ length: 7 }, () => null);
+  for (const [day, hours] of [...byDate].sort((a, b) => b[0] - a[0])) {
+    const w = wd(day + 12 * 3600);
+    if (recent[w]) continue;
+    recent[w] = { date: day, hours: hours.map((h) => (h.n ? { idx: round(h.idx / h.n, 0), spd: round(h.spd / h.n, 0), vol: round((h.vol / h.n / maxVol) * 100, 0) } : null)) };
+  }
+  const days = new Set([...byDate.keys()]).size;
+  const data = { road_id: roadId || null, dir: dir || null, days, grid, recent };
+  patternCache.set(ck, { at: Date.now(), data });
+  if (patternCache.size > 200) patternCache.delete(patternCache.keys().next().value);
+  return data;
+}
+
 // 다시 보기용 시간축: 최근 48시간, 10분 단위 전체 정체·지체 길이
 function timeline(hours = 48) {
   const now = nowSec();
@@ -467,4 +523,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { withAsOf, currentAsOf, timeline, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
+module.exports = { withAsOf, currentAsOf, timeline, pattern, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
