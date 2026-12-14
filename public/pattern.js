@@ -59,11 +59,10 @@ const Pattern = (() => {
     el.innerHTML = `
       ${title ? `<h2>${esc(title)}</h2>` : ''}
       <div class="pt-pick-slot"></div>
-      <p class="pt-note">${compact ? `이 구간의 요일·시간대별 정체 지수 (자료 ${d.days}일치${d.days < 14 ? ', 쌓일수록 정확해짐' : ''}). 요일을 누르면 시간대별 그래프.`
-        : `최근 4주 요일·시간대별 평균 정체 지수. 자료 ${d.days}일치${d.days < 14 ? ' (요일당 1~2일이라 아직 얕음, 쌓일수록 정확해짐)' : ''}. 요일을 누르면 시간대별 그래프.`}</p>
+      <p class="pt-note">최근 ${d.days}일 자료</p>
       <div class="pt-heat"></div>
       <div class="pt-legend">${[['0', STEPS[0][1]], ['15', STEPS[1][1]], ['30', STEPS[2][1]], ['45', STEPS[3][1]], ['60', STEPS[4][1]], ['60+', STEPS[5][1]]]
-        .map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}<span><i class="none"></i>자료 없음</span><span class="muted">정체 지수 (정체 km + 지체 km × 0.5) ÷ 관측 km × 100</span></div>
+        .map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}<span><i class="none"></i>자료 없음</span></div>
       <div class="pt-day"></div>`;
     if (keep) el.querySelector('.pt-pick-slot').replaceWith(keep); else el.querySelector('.pt-pick-slot').remove();
     const draw = () => { heat(el.querySelector('.pt-heat'), st, draw); day(el.querySelector('.pt-day'), st); };
@@ -116,7 +115,7 @@ const Pattern = (() => {
     box.innerHTML = `
       <h3>${DAYS[st.day]}요일 시간대별</h3>
       <p class="pt-sum">${worst.idx >= 5 ? `가장 막히는 시간 <strong>${worstH}시</strong> (정체 지수 ${worst.idx}, 평균 ${fmt(worst.spd)}km/h)` : '하루 종일 대체로 원활'}</p>
-      <div class="pt-legend2"><span><i class="ln"></i>${DAYS[st.day]}요일 평균</span>${recLabel ? `<span><i class="ln recent"></i>${recLabel}</span>` : ''}</div>
+      ${recLabel ? `<div class="pt-legend2"><span><i class="ln"></i>${DAYS[st.day]}요일 평균</span><span><i class="ln recent"></i>${recLabel}</span></div>` : ''}
       <div class="pt-chart" data-k="spd"></div>
       <div class="pt-chart" data-k="vol"></div>
       <details class="pt-table"><summary>표로 보기</summary><div class="table-wrap"><table class="table"><thead><tr><th>시</th><th class="num">정체 지수</th><th class="num">평균 속도</th><th class="num">교통량</th>${rec ? `<th class="num">${recLabel} 속도</th>` : ''}</tr></thead>
@@ -126,7 +125,7 @@ const Pattern = (() => {
 
   function line(box, k, avg, recent, st, recLabel) {
     const W = Math.max(300, box.clientWidth || 400), H = 120, m = { l: 40, r: 8, t: 18, b: 18 };
-    const title = k === 'spd' ? '평균 속도 (km/h)' : '교통량 (상대값, 최대 = 100)';
+    const title = k === 'spd' ? '평균 속도 (km/h)' : '교통량 (상대값)';
     const vals = [...avg, ...(recent || [])].filter(Boolean).map((c) => c[k]).filter((v) => v != null);
     const y1 = k === 'vol' ? 100 : Math.max(40, Math.ceil(Math.max(...vals) / 20) * 20);
     const sx = (h) => m.l + (h / 23) * (W - m.l - m.r), sy = (v) => m.t + (1 - v / y1) * (H - m.t - m.b);

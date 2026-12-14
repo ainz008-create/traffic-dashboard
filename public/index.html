@@ -7,7 +7,7 @@
   <title>로드레이더 - 고속도로 이상 정체 탐지</title>
   <meta name="description" content="평소와 다른 정체를 찾아 원인과 확산·해소 시각을 예측하고, 경로 위 정체에는 쉬어가기를 제안하는 고속도로 정체 분석 지도">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6h24v12c0 6-6 9-12 11C10 27 4 24 4 18z' fill='%231f4e9c'/><path d='M4 6h24v5H4z' fill='%23d22f2f'/></svg>">
-  <link rel="stylesheet" href="/style.css?v=19">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body class="mapapp">
   <header class="masthead">
@@ -18,13 +18,12 @@
       </a>
       <div class="search" role="search">
         <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="roadQ" type="search" placeholder="도로, IC·JC 검색 (띄어쓰기·초성·오타 허용)" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
+        <input id="roadQ" type="search" placeholder="도로, IC·JC 검색" aria-label="도로 또는 IC·JC 검색" autocomplete="off">
         <div id="searchResults" class="search-results" hidden></div>
       </div>
       <div class="meta">
         <span id="modeBadge" class="demo" hidden>데모 데이터</span>
         <span id="updated">불러오는 중…</span>
-        <button id="refresh" class="btn" type="button">새로고침</button>
       </div>
     </div>
   </header>
@@ -44,7 +43,7 @@
           <h2 id="topTitle">지금 가장 막히는 구간</h2>
           <ol id="topList" class="lk-list top-list"></ol>
         </section>
-        <p class="ins-lead">평소 같은 요일·시간대와 비교해 <strong>유독 막히는 곳</strong>을 찾고, 원인과 확산·해소 시각을 예측함</p>
+        <h2 class="ins-title">평소와 비교한 정체</h2>
         <div id="insSummary" class="ins-summary"></div>
         <div class="seg ins-filter" role="tablist" aria-label="정체 종류">
           <button type="button" class="on" data-kind="all">전체</button>
@@ -73,7 +72,6 @@
             <button type="button" id="rHere" class="btn">내 위치에서 출발</button>
             <button type="submit" class="btn primary">길찾기</button>
           </div>
-          <p class="rf-hint">지도에서 오른쪽 클릭으로도 출발·도착을 정할 수 있음</p>
         </form>
         <div id="routeResult" class="route-result" aria-live="polite"></div>
       </section>
@@ -98,10 +96,14 @@
       </section>
 
       <footer class="foot">
-        <p>자료: <span id="sources">경기도교통정보센터 오픈 API</span>. 지도·장소 검색·길찾기: 카카오.</p>
+        <p>자료: <span id="sources">경기도교통정보센터</span>. 지도·장소 검색·길찾기: 카카오</p>
+        <details><summary>계산 기준</summary>
         <p>혼잡 기준: 고속도로 원활 70km/h 이상, 정체 40km/h 미만 / 도시고속도로 원활 60km/h 이상, 정체 30km/h 미만.</p>
         <p>이상 정체: 같은 요일유형(평일·토·일)·같은 15분 시간대의 구간별 평소 속도(최근 4주, 이틀 이상 자료)보다 35% 넘게 느린 정체. 평소에도 막히는 곳은 상습 정체로 구분.</p>
         <p>확산: 직전 수집(10분 전)과 비교해 정체 꼬리(뒤쪽 끝)가 밀려온 거리 ÷ 시간. 해소: 평소 패턴에 현재 편차를 더하고 편차는 1시간마다 절반으로 줄어든다고 가정해 원활 속도를 되찾는 시각.</p>
+        <p>정체 지수: (정체 km + 지체 km × 0.5) ÷ 관측 km × 100. 교통량은 출처마다 단위가 달라 범위 안 최댓값을 100으로 둔 상대값.</p>
+        <p>길찾기: 경로와 소요시간은 카카오모빌리티. 출발 시각별 소요는 지나는 고속도로 구간에만 이 사이트의 속도 예측을 반영.</p>
+        </details>
       </footer>
     </aside>
 
@@ -140,8 +142,8 @@
 
   <button type="button" id="toMap" class="to-map" hidden>지도 보기</button>
   <div id="tip" class="tip" role="tooltip" hidden></div>
-  <script src="/app.js?v=18"></script>
-  <script src="/pattern.js?v=4"></script>
-  <script src="/map.js?v=6"></script>
+  <script src="/app.js?v=19"></script>
+  <script src="/pattern.js?v=5"></script>
+  <script src="/map.js?v=7"></script>
 </body>
 </html>

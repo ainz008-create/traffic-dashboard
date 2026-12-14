@@ -105,9 +105,9 @@ function renderHeadline(o) {
   const diff = k.usual_cong_km != null ? k.cong_km - k.usual_cong_km : null;
   const cells = [
     ['정체', km(k.cong_km), diff != null && Math.abs(diff) >= 0.5 ? `평소 대비 <span class="${diff > 0 ? 'delta-up' : 'delta-down'}">${diff > 0 ? '+' : '−'}${km(Math.abs(diff))}</span>` : ''],
-    ['지체', km(k.slow_km), `관측 ${fmt(k.total_km, 0)}km`],
-    ['평균 속도', `${fmt(k.avg_spd)}km/h`, '거리 가중 평균'],
-    ['정체 최다 도로', esc(k.worst?.name ?? '–'), `${o.roads.length}개 도로 중`],
+    ['지체', km(k.slow_km), ''],
+    ['평균 속도', `${fmt(k.avg_spd)}km/h`, ''],
+    ['정체 최다 도로', esc(k.worst?.name ?? '–'), ''],
   ];
   $('#headline').innerHTML = `<table class="summary"><caption>${o.roads.some((r) => r.source === 'its' || r.source === 'ex') ? (o.roads.some((r) => r.source === 'gg') ? '전국 고속도로·수도권 도시고속도로 현황' : '전국 고속도로 현황') : '수도권 고속도로 현황'}</caption><tbody><tr>
     ${cells.map(([l, v, n]) => `<td><span class="lbl">${l}</span><span class="val">${v}</span>${n ? `<span class="note">${n}</span>` : ''}</td>`).join('')}
@@ -153,7 +153,7 @@ function applyScope(o) {
   const national = o.roads.some((r) => r.source === 'its' || r.source === 'ex');
   $('#sources').textContent = national
     ? (o.roads.some((r) => r.source === 'ex')
-      ? '경기도교통정보센터(수도권 도시고속도로, 5분 간격), 한국도로공사 고속도로 공공데이터(전국 고속도로·돌발상황, 10분 간격)'
+      ? '한국도로공사, 경기도교통정보센터'
       : '경기도교통정보센터(수도권 도시고속도로, 5분 간격), ITS 국가교통정보센터(전국 고속도로·돌발상황, 30분 이상 간격)')
     : '경기도교통정보센터 오픈 API (5분 간격 수집)';
 }
@@ -176,7 +176,7 @@ async function loadEvents() {
   const items = [...r.items].sort((a, b) => (a.kind === '사고' ? 0 : 1) - (b.kind === '사고' ? 0 : 1));
   const nAcc = items.filter((e) => e.kind === '사고').length;
   $('#evCount').textContent = nAcc ? `사고 ${nAcc}` : '';
-  $('#eventsNote').textContent = `${hhmm(r.ts)} 기준, 사고 ${items.filter((e) => e.kind === '사고').length}건 · 공사 ${items.filter((e) => e.kind === '공사').length}건 · 전체 ${items.length}건`;
+  $('#eventsNote').textContent = `사고 ${items.filter((e) => e.kind === '사고').length}건, 공사 ${items.filter((e) => e.kind === '공사').length}건`;
   $('#eventTable tbody').innerHTML = items.slice(0, 80).map((e) => evRow(e, true)).join('')
     || '<tr><td colspan="3" class="muted">진행 중인 사고·공사 없음</td></tr>';
 }
@@ -285,7 +285,6 @@ function renderDetail() {
 
   $('#detail').innerHTML = `
     <div class="road-title">${mark(d.road_id, d.rank)}<h1>${esc(d.name)}</h1></div>
-    <p class="collected">${esc(d.rank_label)}${d.ts ? ` | ${fullTime(d.ts)} 기준` : ''}</p>
     ${d.dirs.length > 1 ? `<div class="tabs" role="tablist" aria-label="방향">
       ${d.dirs.map((v) => `<button type="button" role="tab" data-dir="${esc(v.dir)}" class="${v.dir === x.dir ? 'on' : ''}" aria-selected="${v.dir === x.dir}">${esc(v.label)}</button>`).join('')}
     </div>` : ''}
@@ -295,9 +294,8 @@ function renderDetail() {
     <div class="block lk-block">
       <div class="block-head"><h2>구간별 (IC → IC)</h2>
         <label class="lk-filter"><input type="checkbox" id="onlyJam" ${state.onlyJam ? 'checked' : ''}> 막힌 구간만</label></div>
-      <p class="lk-hint">${ordered ? '진행 순서대로' : '이어지는 순서대로'}. 구간을 누르면 요일·시간대별 기록이 펼쳐짐</p>
       <ol class="lk-list" id="lkList"></ol>
-      ${!ordered ? '<p class="source-note">경기도 자료는 방향 구분이 없어 양방향 구간이 함께 나옴</p>' : ''}
+      ${!ordered ? '<p class="source-note">양방향 구간이 함께 표시됨</p>' : ''}
     </div>
 
     <div class="block" id="roadEvents" hidden></div>
@@ -491,7 +489,6 @@ function drawAdvice(a) {
 }
 
 // 목록·표 이벤트
-$('#refresh').addEventListener('click', loadOverview);
 $('#eventTable').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]');
   if (tr) selectRoad(tr.dataset.id);

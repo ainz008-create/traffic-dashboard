@@ -92,9 +92,8 @@
     applyLayerVisibility();
     drawEvents(d.events);
     drawInsightPins();
-    if (d.coverage.total && d.coverage.placed / d.coverage.total < 0.5) {
-      message(`지도에 위치를 찾은 구간 ${Math.round((d.coverage.placed / d.coverage.total) * 100)}% (IC·JC 좌표를 찾는 중, 몇 시간 안에 채워짐)`);
-    } else message('');
+    if (d.coverage.total && d.coverage.placed / d.coverage.total < 0.3) message(`지도 위치 준비 중 (${Math.round((d.coverage.placed / d.coverage.total) * 100)}%)`);
+    else message('');
     if (state.roadId) highlight(state.roadId);
   }
 
@@ -348,7 +347,7 @@
         <div><dt>예상 소요</dt><dd>${fmt(o.minutes)}<small>분</small></dd></div>
         <div><dt>거리</dt><dd>${fmt(o.km, 0)}<small>km</small></dd>${o.toll ? `<div class="note">통행료 ${fmt(o.toll)}원</div>` : ''}</div>
         <div><dt>정체 / 지체</dt><dd>${fmt(o.jam_km, 1)}<small> / ${fmt(o.slow_km, 1)}km</small></dd></div>
-        <div><dt>사고</dt><dd>${acc}<small>건</small></dd><div class="note">지나는 고속도로</div></div>
+        <div><dt>사고</dt><dd>${acc}<small>건</small></dd></div>
       </dl>
       ${adviceBox(o)}
       ${o.warnings?.length ? `<div class="block"><h3>경로 위 주의 구간</h3>${o.warnings.map((w) => `<div class="ins-card static">${insightCard({ ...w, grade: 3, rank: '101', id: '' }, true)}</div>`).join('')}</div>` : ''}
@@ -356,18 +355,18 @@
         <div class="advice">${dep.options.map((x) => `<div class="row ${x === depBest ? 'best' : ''}">
           <span class="when">${x.after_min === 0 ? '지금' : `${x.after_min}분 뒤`}</span>
           <div><div class="fill" style="width:${(x.minutes / depMax) * 100}%"></div></div><span class="num">${fmt(x.minutes)}분</span></div>`).join('')}</div>
-        <p class="source-note">고속도로 구간에만 이 사이트의 속도 예측을 반영, 나머지 도로는 지금 소요시간 그대로.</p></div>` : ''}
+        </div>` : ''}
       <div class="block"><h3>지나는 도로</h3>
         <ol class="legs-list">${o.legs.map((l) => `
           <li class="${l.road ? 'ours' : ''} ${l.minor ? 'minor' : ''}">
             <div class="lg-head">${l.road ? mark(l.road.road_id, l.road.rank) : ''}<span class="nm">${esc(l.name)}</span>
               <span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span></div>
             ${bar(l.composition, 'mini-bar')}
-            ${l.road ? `<div class="lg-ours">이 도로 전체: 정체 ${km(l.road.cong_km)} / 지체 ${km(l.road.slow_km)}${l.road.accidents ? `, <span class="ev ev-acc">사고 ${l.road.accidents}</span>` : ''}
+            ${l.road ? `<div class="lg-ours">${l.road.cong_km >= 0.1 ? `도로 전체 정체 ${km(l.road.cong_km)}` : '도로 전체 정체 없음'}${l.road.accidents ? ` <span class="ev ev-acc">사고 ${l.road.accidents}</span>` : ''}
               <button type="button" class="linkbtn" data-road="${esc(l.road.road_id)}">도로 분석 보기</button>
               ${l.road.top.map((t) => `<div class="muted">${esc(t || '')}</div>`).join('')}</div>` : ''}
           </li>`).join('')}</ol></div>
-      <p class="source-note">경로·소요시간: 카카오모빌리티 길찾기 (${hhmm(d.ts)} 기준). 고속도로 정체·사고·예측: 이 사이트의 수집 자료.</p>`;
+`;
   }
 
   $('#routeResult').addEventListener('click', (e) => {
@@ -385,22 +384,17 @@
   });
 
   // 이상 정체
-  const KIND = { anomaly: ['평소와 다른 정체', 'k-anomaly'], recurring: ['상습 정체', 'k-usual'], usual: ['상습 정체', 'k-usual'], unknown: ['평소 자료 쌓는 중', 'k-unknown'] };
+  const KIND = { anomaly: ['평소와 다른 정체', 'k-anomaly'], recurring: ['상습 정체', 'k-usual'], usual: ['상습 정체', 'k-usual'], unknown: ['', ''] };
 
   // 한 정체를 문장으로: 원인 → 확산 → 해소
   function insightLines(i) {
     const out = [];
-    if (i.cause) {
-      out.push(i.cause.located
-        ? `<span class="why-k">원인 추정</span> ${esc(i.cause.kind)}: ${esc(i.cause.message || '')}`
-        : `<span class="why-k">참고</span> 같은 도로에 ${esc(i.cause.kind)} (${esc(i.cause.message || '')}) · 위치 확인 필요`);
-    }
+    if (i.cause?.located) out.push(`<span class="why-k">원인 추정</span> ${esc(i.cause.kind)}: ${esc(i.cause.message || '')}`);
     const sp = i.spread;
     if (sp?.state === 'spreading') {
       out.push(`<span class="why-k">확산</span> 정체 꼬리가 ${sp.fast ? '빠르게(시속 30km 이상)' : `시속 ${fmt(sp.kmh)}km로`} 뒤로 번지는 중${sp.reach?.length ? ` → ${sp.reach.map((r) => `약 ${r.minutes}분 뒤 ${esc(r.name)}`).join(', ')}` : ''}`);
     } else if (sp?.state === 'shrinking') out.push(`<span class="why-k">확산</span> 정체가 시속 ${fmt(sp.kmh)}km로 줄어드는 중`);
     else if (sp?.state === 'new') out.push(`<span class="why-k">확산</span> 최근 ${sp.minutes_ago}분 사이 새로 생긴 정체`);
-    else if (sp?.state === 'stable') out.push('<span class="why-k">확산</span> 정체 길이 변화 거의 없음');
     if (i.eta?.minutes) out.push(`<span class="why-k">해소</span> 약 ${i.eta.minutes}분 뒤(${hhmm(i.eta.at_ts)}) 풀릴 전망${i.eta.method === 'trend' ? ' · 최근 30분 추세 기준' : ''}`);
     else if (i.eta?.over) out.push('<span class="why-k">해소</span> 3시간 안에 풀리기 어려울 전망');
     return out;
@@ -408,7 +402,7 @@
 
   function insightCard(i, compact = false) {
     const [label, cls] = KIND[i.kind] || KIND.unknown;
-    return `<div class="ins-head">${mark(i.road_id, i.rank)}<span class="nm">${esc(i.road)}</span><span class="kind ${cls}">${label}</span></div>
+    return `<div class="ins-head">${mark(i.road_id, i.rank)}<span class="nm">${esc(i.road)}</span>${label ? `<span class="kind ${cls}">${label}</span>` : ''}</div>
       <div class="ins-sec">${chip(i.grade)} <strong>${esc(i.from)}</strong><span class="arrow">→</span><strong>${esc(i.to)}</strong> <span class="muted">${km(i.km)}${i.dir_label && !compact ? ` · ${esc(i.dir_label)} 방향` : ''}</span></div>
       <div class="ins-spd">지금 <strong>${fmt(i.cur_spd)}km/h</strong>${i.usual_spd != null ? ` <span class="muted">· 평소 이 시간 ${fmt(i.usual_spd)}km/h</span>` : ''}</div>
       ${insightLines(i).map((t) => `<div class="ins-line">${t}</div>`).join('')}`;
@@ -422,8 +416,8 @@
     $('#insCount').textContent = c.anomaly ? String(c.anomaly) : '';
     const spreading = d.items.filter((i) => i.spread?.state === 'spreading').length;
     $('#insSummary').innerHTML = d.items.length
-      ? `<span><strong>${c.anomaly}</strong>곳 평소와 다름</span><span><strong>${spreading}</strong>곳 번지는 중</span><span><strong>${c.recurring}</strong>곳 상습</span>${c.unknown ? `<span class="muted">${c.unknown}곳 평소 자료 쌓는 중</span>` : ''}<span class="muted">${hhmm(d.ts)} 기준</span>`
-      : `<span class="muted">${d.ts ? `${hhmm(d.ts)} 기준 ` : ''}1km 넘는 정체 없음</span>`;
+      ? `<span><strong>${c.anomaly}</strong>곳 평소와 다름</span><span><strong>${spreading}</strong>곳 번지는 중</span><span><strong>${c.recurring}</strong>곳 상습</span>`
+      : '<span class="muted">1km 넘는 정체 없음</span>';
     renderInsights();
     drawInsightPins();
   }
