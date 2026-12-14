@@ -34,7 +34,27 @@
   }
 
   // 정체 구간
-  const weight = () => { const lv = m.map.getLevel(); return lv >= 12 ? 2 : lv >= 10 ? 3 : lv >= 8 ? 4 : 6; };
+  const weight = () => { const lv = m.map.getLevel(); return lv >= 12 ? 1.6 : lv >= 10 ? 2.5 : lv >= 8 ? 3.5 : lv >= 6 ? 5 : 6; };
+  const pathOf = (sg) => (sg.p && sg.p.length > 1 ? sg.p : [sg.a, sg.b]).map((p) => new kakao.maps.LatLng(p[0], p[1]));
+  const midOfSeg = (sg) => { const p = sg.p && sg.p.length > 1 ? sg.p[Math.floor(sg.p.length / 2)] : [(sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2]; return new kakao.maps.LatLng(p[0], p[1]); };
+
+  // 선 스타일: 전국 단위로 볼 때는 원활(초록)을 옅게, 정보 없음은 숨겨서 막힌 곳이 먼저 보이게.
+  // 지체·정체는 흰 테두리를 깔아 다른 선 위로 띄움
+  function styleSeg(it) {
+    const lv = m.map.getLevel(), w = weight(), g = it.sg.g;
+    let op = g === 3 ? 1 : g === 2 ? 0.95 : g === 1 ? (lv >= 11 ? 0.35 : 0.8) : (lv >= 10 ? 0 : 0.45);
+    let wt = g >= 2 ? w + 0.5 : w, z = g * 2;
+    if (m.focus) {
+      if (it.road.road_id === m.focus) { wt += 2; op = Math.max(op, 0.75); z += 20; } else op *= 0.3;
+    }
+    it.line.setOptions({ strokeColor: COLORS[g], strokeWeight: wt, strokeOpacity: op, zIndex: z });
+    if (g >= 2 && !it.casing) {
+      it.casing = new kakao.maps.Polyline({ path: pathOf(it.sg), strokeColor: '#ffffff', strokeOpacity: 0.9 });
+      if ($('#layerTraffic').checked) it.casing.setMap(m.map);
+    }
+    if (g < 2 && it.casing) { it.casing.setMap(null); it.casing = null; }
+    it.casing?.setOptions({ strokeWeight: wt + 2.5, zIndex: z - 1, strokeOpacity: op * 0.9 });
+  }
 
   async function loadLayers() {
     loadInsights();
@@ -52,24 +72,23 @@
         const old = keep.get(k);
         if (old) {
           keep.delete(k);
+          const gotShape = sg.p && !(old.sg.p && old.sg.p.length === sg.p.length);
           old.sg = sg; old.road = r;
-          old.line.setOptions({ strokeColor: COLORS[sg.g], zIndex: sg.g });
+          if (gotShape) { old.line.setPath(pathOf(sg)); old.casing?.setPath(pathOf(sg)); }
           next.push(old);
           continue;
         }
-        const line = new K.Polyline({
-          path: [new K.LatLng(sg.a[0], sg.a[1]), new K.LatLng(sg.b[0], sg.b[1])],
-          strokeWeight: weight(), strokeColor: COLORS[sg.g], strokeOpacity: 0.9, zIndex: sg.g,
-        });
-        const item = { line, road: r, sg };
+        const line = new K.Polyline({ path: pathOf(sg), strokeWeight: weight(), strokeColor: COLORS[sg.g], strokeOpacity: 0.9 });
+        const item = { line, road: r, sg, casing: null };
         K.event.addListener(line, 'mouseover', () => showHover(item));
         K.event.addListener(line, 'mouseout', () => m.hover.setMap(null));
         K.event.addListener(line, 'click', () => { selectRoad(item.road.road_id, item.sg.d || null, item.sg.f, item.sg.id || null); scrollToPanel(); });
         next.push(item);
       }
     }
-    for (const x of keep.values()) x.line.setMap(null);
+    for (const x of keep.values()) { x.line.setMap(null); x.casing?.setMap(null); }
     m.segs = next;
+    for (const it of m.segs) styleSeg(it);
     applyLayerVisibility();
     drawEvents(d.events);
     drawInsightPins();
@@ -82,18 +101,15 @@
   function showHover(item) {
     const { sg, road } = item;
     m.hover.setContent(`<div class="map-tip"><strong>${esc(road.name)}</strong><br>${esc(sg.f)} – ${esc(sg.t)}<br>${chip(sg.g)} ${sg.s != null ? `${sg.s}km/h` : ''}</div>`);
-    m.hover.setPosition(new kakao.maps.LatLng((sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2));
+    m.hover.setPosition(midOfSeg(sg));
     m.hover.setMap(m.map);
   }
 
-  function restyle() {
-    const w = weight();
-    for (const s of m.segs) s.line.setOptions({ strokeWeight: m.focus === s.road.road_id ? w + 3 : w });
-  }
+  function restyle() { for (const s of m.segs) styleSeg(s); }
 
   function applyLayerVisibility() {
     const on = $('#layerTraffic').checked;
-    for (const s of m.segs) s.line.setMap(on ? m.map : null);
+    for (const s of m.segs) { s.line.setMap(on ? m.map : null); s.casing?.setMap(on ? m.map : null); }
     const ev = $('#layerEvents').checked;
     for (const o of m.events) o.setMap(ev ? m.map : null);
   }
@@ -103,11 +119,7 @@
   // 선택한 도로 강조 + 화면 맞춤, 검색한 지점이 있으면 그곳으로
   function highlight(roadId) {
     m.focus = roadId;
-    const w = weight();
-    for (const s of m.segs) {
-      const mine = s.road.road_id === roadId;
-      s.line.setOptions({ strokeWeight: mine ? w + 3 : w, strokeOpacity: !roadId || mine ? 0.95 : 0.35, zIndex: mine ? 10 + s.sg.g : s.sg.g });
-    }
+    restyle();
   }
 
   function focusRoad(roadId, placeName) {
@@ -601,13 +613,14 @@
     const hit = mine.find((s) => s.sg.id === l.id) || mine.find((s) => (s.sg.f === l.from && s.sg.t === l.to) || (s.sg.f === l.to && s.sg.t === l.from));
     if (!hit) { focusRoad(roadId, l.from); return; }
     const w = weight();
-    hit.line.setOptions({ strokeWeight: w + 7, strokeOpacity: 1, zIndex: 40 });
+    hit.line.setOptions({ strokeWeight: w + 5, strokeOpacity: 1, zIndex: 40 });
+    hit.casing?.setOptions({ strokeWeight: w + 9, zIndex: 39 });
     const b = new kakao.maps.LatLngBounds();
-    b.extend(new kakao.maps.LatLng(...hit.sg.a)); b.extend(new kakao.maps.LatLng(...hit.sg.b));
+    for (const ll of pathOf(hit.sg)) b.extend(ll);
     m.map.setBounds(b, 90, 90, 90, 90);
     clearMarks('place');
     m.hover.setContent(`<div class="map-tip"><strong>${esc(l.from)} → ${esc(l.to)}</strong><br>${chip(l.grade)} ${l.spd != null ? `${l.spd}km/h` : ''}${l.usual_spd != null ? ` · 평소 ${l.usual_spd}km/h` : ''}</div>`);
-    m.hover.setPosition(new kakao.maps.LatLng((hit.sg.a[0] + hit.sg.b[0]) / 2, (hit.sg.a[1] + hit.sg.b[1]) / 2));
+    m.hover.setPosition(midOfSeg(hit.sg));
     m.hover.setMap(m.map);
   }
 

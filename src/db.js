@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS node_geo (
   name_key TEXT PRIMARY KEY, name TEXT, lat REAL, lng REAL, place_name TEXT, category TEXT, tried_at INTEGER
 );
+-- 구간 실제 도로 모양 (카카오 길찾기로 한 번만 받아 저장)
+CREATE TABLE IF NOT EXISTS seg_geom (key TEXT PRIMARY KEY, path TEXT, ok INTEGER, tried_at INTEGER);
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, type TEXT, detail TEXT, road_name TEXT, road_no TEXT, link_id TEXT,
   x REAL, y REAL, lanes TEXT, message TEXT, start_at TEXT, end_at TEXT, first_seen INTEGER, last_seen INTEGER

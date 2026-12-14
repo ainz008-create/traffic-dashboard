@@ -73,6 +73,7 @@ config.kakao = {
   jsKey: env('KAKAO_JS_KEY'),
   restKey: env('KAKAO_REST_KEY'),
   geocodePerRun: Number(env('KAKAO_GEOCODE_PER_RUN', '120')), // 수집 1회마다 좌표를 찾을 IC·JC 수
+  geomPerRun: Number(env('KAKAO_GEOM_PER_RUN', '30')), // 수집 1회마다 도로 모양을 받을 구간 수
 }; // 둘 다 있으면 도로공사만 사용
 
 // 전국 소스가 있으면 gg 는 도시고속도로(102)만 (중복 방지)

@@ -7,9 +7,84 @@ const round = (v, d = 1) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** 
 const { kmBetween } = require('./insights');
 
 const segCache = new Map();
+const getGeom = db.prepare('SELECT path, ok FROM seg_geom WHERE key = ?');
+const putGeom = db.prepare('INSERT OR REPLACE INTO seg_geom (key, path, ok, tried_at) VALUES (?, ?, ?, ?)');
+
+// 점 줄이기 (Douglas-Peucker, 위경도 단위 허용 오차)
+function simplify(pts, tol) {
+  if (pts.length <= 2) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop();
+    const [ay, ax] = pts[i], [by, bx] = pts[j];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-12;
+    let best = -1, bd = 0;
+    for (let k = i + 1; k < j; k++) {
+      const d = Math.abs(dy * (pts[k][1] - ax) - dx * (pts[k][0] - ay)) / len;
+      if (d > bd) { bd = d; best = k; }
+    }
+    if (bd > tol) { keep[best] = 1; stack.push([i, best], [best, j]); }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+
+// 구간 실제 모양: 카카오 길찾기로 두 지점 사이 경로를 받아 그 도로 이름에 해당하는 부분만 저장
+let filling = false;
+async function fillGeometry(analysis, limit) {
+  if (filling || !kakao.enabled() || analysis.currentAsOf()) return 0;
+  filling = true;
+  let done = 0;
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const data = segments(analysis);
+    for (const r of data.roads) {
+      const base = normRoad(r.name);
+      for (const sg of r.segs) {
+        if (done >= limit) return done;
+        const key = `${r.road_id}|${[fuzzy.canon(sg.f), fuzzy.canon(sg.t)].sort().join('|')}`;
+        const old = getGeom.get(key);
+        if (old && (old.ok || now - (db.prepare('SELECT tried_at FROM seg_geom WHERE key = ?').get(key)?.tried_at || 0) < 7 * 86400)) continue;
+        done++;
+        let routes;
+        try { routes = await kakao.directions({ lat: sg.a[0], lng: sg.a[1] }, { lat: sg.b[0], lng: sg.b[1] }, 'RECOMMEND', false); }
+        catch (e) {
+          if (/429|quota|한도/i.test(e.message)) { console.warn('[카카오] 길찾기 쿼터 소진, 도로 모양 받기 중단'); return done; }
+          putGeom.run(key, null, 0, now); continue;
+        }
+        const roads = (routes[0]?.sections || []).flatMap((x) => x.roads || []);
+        const toPts = (rds) => rds.flatMap((rd) => { const v = rd.vertexes || [], o = []; for (let i = 0; i + 1 < v.length; i += 2) o.push([v[i + 1], v[i]]); return o; });
+        // 그 도로 구간만 (IC 진출입로·일반도로 제외)
+        const match = roads.filter((rd) => { const n = normRoad(rd.name || ''); return n && (n.includes(base) || base.includes(n)); });
+        let pts = toPts(match.length ? match : []);
+        if (pts.length < 2) {
+          // 이름이 안 맞으면 경로 전체가 직선거리와 크게 다르지 않을 때만 사용
+          const dist = roads.reduce((a, rd) => a + (rd.distance || 0), 0) / 1000;
+          const straight = kmBetween({ lat: sg.a[0], lng: sg.a[1] }, { lat: sg.b[0], lng: sg.b[1] });
+          pts = dist > 0 && dist <= straight * 1.6 + 1 ? toPts(roads) : [];
+        }
+        // 두 지점에 가장 가까운 점 사이만 남김 (경로 앞뒤의 진출입 부분 제거)
+        if (pts.length >= 2) {
+          const near = (lat, lng) => pts.reduce((bi, p, i) => ((p[0] - lat) ** 2 + (p[1] - lng) ** 2 < (pts[bi][0] - lat) ** 2 + (pts[bi][1] - lng) ** 2 ? i : bi), 0);
+          const ia = near(sg.a[0], sg.a[1]), ib = near(sg.b[0], sg.b[1]);
+          pts = pts.slice(Math.min(ia, ib), Math.max(ia, ib) + 1);
+        }
+        if (pts.length >= 2) {
+          const path = simplify(pts, 0.00012).map(([y, x]) => [round(y, 5), round(x, 5)]);
+          putGeom.run(key, JSON.stringify(path), 1, now);
+        } else putGeom.run(key, null, 0, now);
+        await new Promise((res) => setTimeout(res, 150));
+      }
+    }
+  } finally {
+    filling = false;
+    if (done) console.log(`[카카오] 도로 모양 ${done}개 처리 (저장 ${db.prepare('SELECT COUNT(*) n FROM seg_geom WHERE ok = 1').get().n}개)`);
+  }
+  return done;
+}
 function segments(analysis) {
   const ov = analysis.overview();
-  const stamp = `${ov.updated_ts}|${db.prepare('SELECT COUNT(*) n FROM node_geo WHERE lat IS NOT NULL').get().n}`;
+  const stamp = `${ov.updated_ts}|${db.prepare('SELECT COUNT(*) n FROM node_geo WHERE lat IS NOT NULL').get().n}|${db.prepare('SELECT COUNT(*) n FROM seg_geom WHERE ok = 1').get().n}`;
   if (segCache.has(stamp)) return segCache.get(stamp);
   const roads = [];
   let total = 0, placed = 0;
@@ -25,9 +100,12 @@ function segments(analysis) {
       placed++;
       // 양방향을 한 선으로: 더 나쁜 쪽 상태를 그림
       const k = [fuzzy.canon(l.start_name), fuzzy.canon(l.end_name)].sort().join('|');
+      const gk = `${r.road_id}|${k}`;
       const prev = pairs.get(k);
       if (!prev || l.grade > prev.g) {
-        pairs.set(k, { a: [round(a.lat, 5), round(a.lng, 5)], b: [round(b.lat, 5), round(b.lng, 5)], g: l.grade || 0, s: l.spd ? Math.round(l.spd) : null, f: l.start_name, t: l.end_name, id: l.link_id, d: l.dir });
+        const geom = getGeom.get(gk);
+        pairs.set(k, { a: [round(a.lat, 5), round(a.lng, 5)], b: [round(b.lat, 5), round(b.lng, 5)], g: l.grade || 0, s: l.spd ? Math.round(l.spd) : null, f: l.start_name, t: l.end_name, id: l.link_id, d: l.dir,
+          ...(geom?.ok ? { p: JSON.parse(geom.path) } : {}) });
       }
     }
     if (pairs.size) roads.push({ road_id: r.road_id, name: r.name, rank: r.rank, segs: [...pairs.values()] });
@@ -228,4 +306,4 @@ async function directions(analysis, from, to) {
   return { ts: ov.updated_ts, options };
 }
 
-module.exports = { segments, directions };
+module.exports = { segments, directions, fillGeometry };
