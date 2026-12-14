@@ -1,7 +1,7 @@
 {
   "name": "sudogwon-traffic",
   "version": "1.0.0",
-  "description": "서울·경기 주요 고속도로 실시간 정체 분석 웹서비스 (지능사물인터넷 기말프로젝트)",
+  "description": "로드레이더 - 고속도로 이상 정체 탐지 (지능사물인터넷 기말프로젝트)",
   "main": "src/server.js",
   "private": true,
   "engines": {
