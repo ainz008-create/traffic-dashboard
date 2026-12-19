@@ -86,7 +86,6 @@ async function loadOverview() {
     ? `다시 보기 · ${fullTime(o.updated_ts || state.at)}`
     : o.updated_ts ? `${innerWidth < 560 ? hhmm(o.updated_ts) : fullTime(o.updated_ts)} 갱신` : '수집 전';
   $('#updated').classList.toggle('replay-on', !!state.at);
-  renderHeadline(o);
   renderRoadList();
   renderHotspots(o);
   loadTop();
@@ -94,24 +93,6 @@ async function loadOverview() {
   loadEvents();
   if (state.roadId) loadDetail();
   await window.mapApi?.refresh();
-}
-
-function renderHeadline(o) {
-  const k = o.kpi;
-  if (!o.roads.length) {
-    $('#headline').innerHTML = '<p class="muted">수집된 자료 없음. 서버 실행 후 5분 안에 첫 자료가 들어옵니다.</p>';
-    return;
-  }
-  const diff = k.usual_cong_km != null ? k.cong_km - k.usual_cong_km : null;
-  const cells = [
-    ['정체', km(k.cong_km), diff != null && Math.abs(diff) >= 0.5 ? `평소 대비 <span class="${diff > 0 ? 'delta-up' : 'delta-down'}">${diff > 0 ? '+' : '−'}${km(Math.abs(diff))}</span>` : ''],
-    ['지체', km(k.slow_km), ''],
-    ['평균 속도', `${fmt(k.avg_spd)}km/h`, ''],
-    ['정체 최다 도로', esc(k.worst?.name ?? '–'), ''],
-  ];
-  $('#headline').innerHTML = `<table class="summary"><caption>${o.roads.some((r) => r.source === 'its' || r.source === 'ex') ? (o.roads.some((r) => r.source === 'gg') ? '전국 고속도로·수도권 도시고속도로 현황' : '전국 고속도로 현황') : '수도권 고속도로 현황'}</caption><tbody><tr>
-    ${cells.map(([l, v, n]) => `<td><span class="lbl">${l}</span><span class="val">${v}</span>${n ? `<span class="note">${n}</span>` : ''}</td>`).join('')}
-  </tr></tbody></table>`;
 }
 
 function renderRoadList() {

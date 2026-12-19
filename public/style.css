@@ -79,17 +79,6 @@ button { font: inherit; color: inherit; }
 
 main { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; }
 
-/* 현황 요약 표 */
-.headline { padding: 20px 0 22px; }
-.summary { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.summary caption { text-align: left; font-size: 13px; color: var(--ink-2); padding-bottom: 8px; }
-.summary td { border: 1px solid var(--line); padding: 10px 14px; vertical-align: top; background: var(--bg); }
-.summary .lbl { display: block; font-size: 13px; color: var(--ink-2); }
-.summary .val { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
-.summary .note { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.delta-up { color: var(--crit); }
-.delta-down { color: var(--good); }
-
 .layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 36px; align-items: start; }
 
 /* 도로 목록 */
@@ -254,10 +243,6 @@ summary { cursor: pointer; font-size: 14px; color: var(--navy); font-weight: 600
   .brand { font-size: 15.5px; }
   .meta { gap: 8px; font-size: 12px; }
   .btn { padding: 4px 9px; font-size: 12px; }
-  .headline { padding: 16px 0 18px; }
-  .summary, .summary tbody, .summary tr, .summary caption { display: block; }
-  .summary tr { display: grid; grid-template-columns: 1fr 1fr; }
-  .summary td { margin: -1px 0 0 -1px; }
 }
 
 /* 돌발상황 종류 표시 */
@@ -371,9 +356,6 @@ body.mapapp { display: flex; flex-direction: column; overflow: hidden; }
 .map-menu button:hover { background: #e8eef8; }
 
 /* 패널 안 내용 크기 조정 */
-.panel .headline { padding: 0 0 14px; }
-.panel .summary td { padding: 8px 10px; }
-.panel .summary .val { font-size: 17px; }
 .panel .hot { margin-top: 24px; padding-top: 16px; }
 .panel .hot h2, .panel .roads-head h2, .panel .block h3 { font-size: 15px; margin: 0; }
 .panel #events { margin-top: 0; border-top: 0; padding-top: 0; }
