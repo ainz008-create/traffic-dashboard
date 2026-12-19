@@ -344,8 +344,7 @@
   function focusHw(idx) {
     const l = route.data?.options[route.i]?.legs[idx];
     if (!l?.hw) return;
-    route.hwOn = idx;
-    document.querySelectorAll('.hw-list [data-hw]').forEach((el) => el.classList.toggle('on', Number(el.dataset.hw) === idx));
+    if (route.hwOn !== idx) { route.hwOn = idx; renderRoute(); document.querySelector(`#routeResult [data-hw="${idx}"]`)?.focus({ preventScroll: true }); }
     if (!m.map) return;
     const K = kakao.maps;
     const path = l.hw.path.map((p) => new K.LatLng(p[0], p[1]));
@@ -365,24 +364,63 @@
     m.hwBlinkT = setTimeout(tick, 350);
   }
 
-  function highwayBlock(o) {
-    const hws = o.legs.map((l, idx) => ({ l, idx })).filter((x) => x.l.hw);
-    if (!hws.length) return '<div class="block"><h3>지나는 고속도로</h3><p class="muted">이 경로는 고속도로를 지나지 않음</p></div>';
-    const names = new Set(hws.map((x) => x.l.name));
-    const place = (h, k) => `<span class="ic${h[`${k}_area`] ? ' area' : ''}">${esc(h[k] || '알 수 없는 곳')}</span>`;
-    // 받침 있으면 "으로" (ㄹ 받침과 영문 IC·JC·TG 는 "로")
-    const ro = (name) => { const c = (name || '곳').charCodeAt((name || '곳').length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 && c % 28 !== 8 ? '으로' : '로'; };
-    const at = (j) => (j.at_km < 0.1 ? '진입하자마자' : `진입 후 ${km(j.at_km)} 지점`);
-    return `<div class="block"><h3>지나는 고속도로</h3>
-      <p class="hw-sum">${names.size}개 노선, ${km(o.hw_km)} · 전체 거리의 ${fmt((o.hw_km / o.km) * 100)}%</p>
-      <ol class="hw-list">${hws.map(({ l, idx }) => `
-        <li data-hw="${idx}" tabindex="0" class="${route.hwOn === idx ? 'on' : ''}">
-          <div class="lg-head">${mark(l.road?.road_id || '', '101', l.hw.no)}<span class="nm">${esc(l.name)}</span>
-            <span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span></div>
-          <div class="hw-span">${place(l.hw, 'from')}<small>${l.hw.via_jc.from ? '에서 갈아타서' : `${ro(l.hw.from)} 진입`}</small><span class="arr">→</span>${place(l.hw, 'to')}<small>${l.hw.via_jc.to ? '에서 갈아탐' : `${ro(l.hw.to)} 진출`}</small></div>
-          ${bar(l.composition, 'mini-bar')}
-          ${l.hw.jams.map((j) => `<div class="hw-jam g${j.grade}">${at(j)}${j.near ? `(${esc(j.near)} 부근)` : ''}부터 ${km(j.km)} ${GRADE[j.grade]}${j.avg_spd ? ` · ${fmt(j.avg_spd)}km/h` : ''}</div>`).join('')}
-        </li>`).join('')}</ol></div>`;
+  function toggleHw(idx) {
+    if (route.hwOn === idx) { route.hwOn = null; renderRoute(); document.querySelector(`#routeResult [data-hw="${idx}"]`)?.focus({ preventScroll: true }); return; }
+    focusHw(idx);
+  }
+
+  // 지나는 도로: 고속도로는 카드(누르면 지도 이동 + 구간 상세), 나머지는 한 줄
+  const place = (h, k) => `<span class="ic${h[`${k}_area`] ? ' area' : ''}">${esc(h[k] || '알 수 없는 곳')}</span>`;
+  // 받침 있으면 "으로" (ㄹ 받침과 영문 IC·JC·TG 는 "로")
+  const ro = (name) => { const c = (name || '곳').charCodeAt((name || '곳').length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 && c % 28 !== 8 ? '으로' : '로'; };
+  const atKm = (v) => (v < 0.1 ? '진입하자마자' : `진입 후 ${km(v)} 지점`);
+
+  function hwDetail(l) {
+    const d = l.hw.detail || { secs: [], events: [] };
+    const secs = d.secs.length
+      ? `<table class="hw-secs"><thead><tr><th>구간</th><th>거리</th><th>지금</th><th>평소</th></tr></thead><tbody>${d.secs.map((x) => `
+          <tr><td><span class="dot g${x.grade}"></span>${esc(x.from)} → ${esc(x.to)}</td><td>${km(x.km)}</td>
+            <td class="g${x.grade}">${x.spd ? `${fmt(x.spd)}km/h` : '–'}</td><td>${x.usual_spd ? `${fmt(x.usual_spd)}` : '–'}</td></tr>`).join('')}</tbody></table>`
+      : `<p class="muted">${d.has_data ? '이 구간의 IC별 수집 자료가 아직 없음' : '이 고속도로는 이 사이트가 수집하지 않는 도로라 IC별 속도가 없음 (위 색 막대는 카카오 기준)'}</p>`;
+    const evs = d.events.length
+      ? `<ul class="hw-evs">${d.events.map((e) => `<li><span class="ev ${e.kind === '사고' ? 'ev-acc' : ''}">${esc(e.kind)}</span> ${atKm(e.at_km)}${e.lanes ? ` · ${esc(e.lanes)}` : ''}<div class="muted">${esc(e.message || '')}</div></li>`).join('')}</ul>`
+      : '<p class="muted">구간 위 사고·공사 없음</p>';
+    return `<div class="hw-detail">
+      <h4>IC별 소통 상황</h4>${secs}
+      <h4>사고·공사</h4>${evs}
+      ${l.road ? `<button type="button" class="linkbtn" data-road="${esc(l.road.road_id)}">${esc(l.name)} 전체 분석 보기</button>` : ''}
+    </div>`;
+  }
+
+  function legItem(l, idx) {
+    const num = `<span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span>`;
+    if (!l.hw) {
+      return `<li class="${l.road ? 'ours' : ''} ${l.minor ? 'minor' : ''}">
+        <div class="lg-head">${l.road ? mark(l.road.road_id, l.road.rank) : ''}<span class="nm">${esc(l.name)}</span>${num}</div>
+        ${bar(l.composition, 'mini-bar')}
+        ${l.road ? `<div class="lg-ours">${l.road.cong_km >= 0.1 ? `도로 전체 정체 ${km(l.road.cong_km)}` : '도로 전체 정체 없음'}${l.road.accidents ? ` <span class="ev ev-acc">사고 ${l.road.accidents}</span>` : ''}
+          <button type="button" class="linkbtn" data-road="${esc(l.road.road_id)}">도로 분석 보기</button></div>` : ''}
+      </li>`;
+    }
+    const open = route.hwOn === idx;
+    const nEv = l.hw.detail?.events.length || 0;
+    return `<li class="hw ${open ? 'on' : ''}" data-hw="${idx}" tabindex="0" aria-expanded="${open}">
+      <div class="lg-head">${mark(l.road?.road_id || '', '101', l.hw.no)}<span class="nm">${esc(l.name)}</span>${num}</div>
+      <div class="hw-span">${place(l.hw, 'from')}<small>${l.hw.via_jc.from ? '에서 갈아타서' : `${ro(l.hw.from)} 진입`}</small><span class="arr">→</span>${place(l.hw, 'to')}<small>${l.hw.via_jc.to ? '에서 갈아탐' : `${ro(l.hw.to)} 진출`}</small></div>
+      ${bar(l.composition, 'mini-bar')}
+      ${l.hw.jams.map((j) => `<div class="hw-jam g${j.grade}">${atKm(j.at_km)}${j.near ? `(${esc(j.near)} 부근)` : ''}부터 ${km(j.km)} ${GRADE[j.grade]}${j.avg_spd ? ` · ${fmt(j.avg_spd)}km/h` : ''}</div>`).join('')}
+      <div class="hw-more">${open ? '구간 상세 접기 ▴' : `구간 상세 ▾${nEv ? ` <span class="ev ev-acc">사고·공사 ${nEv}</span>` : ''}`}</div>
+      ${open ? hwDetail(l) : ''}
+    </li>`;
+  }
+
+  function legsBlock(o) {
+    const hws = o.legs.filter((l) => l.hw);
+    const sum = hws.length
+      ? `고속도로 ${new Set(hws.map((l) => l.name)).size}개 노선, ${km(o.hw_km)} · 전체 거리의 ${fmt((o.hw_km / o.km) * 100)}%. 고속도로를 누르면 구간 상세`
+      : '이 경로는 고속도로를 지나지 않음';
+    return `<div class="block"><h3>지나는 도로</h3><p class="hw-sum">${sum}</p>
+      <ol class="legs-list">${o.legs.map(legItem).join('')}</ol></div>`;
   }
 
   // 쉬어가기 추천
@@ -426,7 +464,6 @@
         <div><dt>정체 / 지체</dt><dd>${fmt(o.jam_km, 1)}<small> / ${fmt(o.slow_km, 1)}km</small></dd></div>
         <div><dt>사고</dt><dd>${acc}<small>건</small></dd></div>
       </dl>
-      ${highwayBlock(o)}
       ${adviceBox(o)}
       ${o.warnings?.length ? `<div class="block"><h3>경로 위 주의 구간</h3>${o.warnings.map((w) => `<div class="ins-card static">${insightCard({ ...w, grade: 3, rank: '101', id: '' }, true)}</div>`).join('')}</div>` : ''}
       ${dep ? `<div class="block"><h3>출발 시각별 예상 소요</h3><p class="advice-msg">${esc(dep.message)}</p>
@@ -434,16 +471,7 @@
           <span class="when">${x.after_min === 0 ? '지금' : `${x.after_min}분 뒤`}</span>
           <div><div class="fill" style="width:${(x.minutes / depMax) * 100}%"></div></div><span class="num">${fmt(x.minutes)}분</span></div>`).join('')}</div>
         </div>` : ''}
-      <div class="block"><h3>지나는 도로</h3>
-        <ol class="legs-list">${o.legs.map((l) => `
-          <li class="${l.road ? 'ours' : ''} ${l.minor ? 'minor' : ''} ${l.hw ? 'hw' : ''}">
-            <div class="lg-head">${l.road ? mark(l.road.road_id, l.road.rank, l.hw?.no) : ''}<span class="nm">${esc(l.name)}</span>
-              <span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span></div>
-            ${bar(l.composition, 'mini-bar')}
-            ${l.road ? `<div class="lg-ours">${l.road.cong_km >= 0.1 ? `도로 전체 정체 ${km(l.road.cong_km)}` : '도로 전체 정체 없음'}${l.road.accidents ? ` <span class="ev ev-acc">사고 ${l.road.accidents}</span>` : ''}
-              <button type="button" class="linkbtn" data-road="${esc(l.road.road_id)}">도로 분석 보기</button>
-              ${l.road.top.map((t) => `<div class="muted">${esc(t || '')}</div>`).join('')}</div>` : ''}
-          </li>`).join('')}</ol></div>
+      ${legsBlock(o)}
 `;
   }
 
@@ -451,7 +479,7 @@
     const tab = e.target.closest('.otabs button[data-i]');
     if (tab) { route.i = Number(tab.dataset.i); route.hwOn = null; drawRoutes(false); renderRoute(); return; }
     const hw = e.target.closest('[data-hw]');
-    if (hw && !e.target.closest('button')) { focusHw(Number(hw.dataset.hw)); return; }
+    if (hw && !e.target.closest('button')) { toggleHw(Number(hw.dataset.hw)); return; }
     const rd = e.target.closest('button[data-road]');
     if (rd) selectRoad(rd.dataset.road);
     const rest = e.target.closest('button[data-rest]');
@@ -465,7 +493,7 @@
 
   $('#routeResult').addEventListener('keydown', (e) => {
     const hw = e.target.closest('[data-hw]');
-    if (hw && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focusHw(Number(hw.dataset.hw)); }
+    if (hw && e.target === hw && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleHw(Number(hw.dataset.hw)); }
   });
 
   // 이상 정체

@@ -143,7 +143,7 @@ const ROUTE_NO = {
   서천공주: 151, 평택시흥: 153, 호남지선: 251, 대전남부순환: 300, 수도권제2순환: 400, 중부내륙지선: 451, 중앙지선: 551,
   부산외곽순환: 600, 대구외곽순환: 700,
 };
-const routeNoOf = (name) => ROUTE_NO[(name || '').replace(/\s/g, '').replace(/고속(도로|국도)$/, '').replace(/선$/, '')] ?? null;
+const routeNoOf = (name) => ROUTE_NO[(name || '').replace(/\s|\(.*\)/g, '').replace(/고속(도로|국도)$/, '').replace(/선$/, '')] ?? null;
 
 // IC·JC 좌표 (지도에 정체 구간 그리려고 찾아 둔 것) 10분마다 다시 읽음
 let placeRows = { at: 0, rows: [] };
@@ -212,6 +212,7 @@ function highwayLeg(roads, leg, onRoad) {
   }
   close();
   return {
+    raw: pts,
     no: routeNoOf(leg.name),
     from: before.name || nearestPlace(start, onRoad, before.hw), to: after.name || nearestPlace(end, onRoad, after.hw),
     via_jc: { from: before.hw, to: after.hw },
@@ -219,6 +220,52 @@ function highwayLeg(roads, leg, onRoad) {
     path: simplify(pts, 0.00004).map(([y, x]) => [round(y, 6), round(x, 6)]),
     jams: jams.sort((a, b) => b.grade - a.grade || b.km - a.km).slice(0, 4).sort((a, b) => a.at_km - b.at_km),
   };
+}
+
+// 점을 경로 위에 투영: 경로 시작부터 몇 km 지점인지(at), 경로에서 얼마나 떨어졌는지(off)
+function projector(pts) {
+  const xy = pts.map(([la, ln]) => [ln * 88, la * 111]);
+  const cum = [0];
+  for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+  return (lat, lng) => {
+    const px = lng * 88, py = lat * 111;
+    let best = { off: Infinity, at: 0 };
+    for (let i = 1; i < xy.length; i++) {
+      const [ax, ay] = xy[i - 1], [bx, by] = xy[i];
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy || 1e-12;
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+      const off = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+      if (off < best.off) best = { off, at: cum[i - 1] + t * Math.sqrt(len2) };
+    }
+    return best;
+  };
+}
+
+// 고속도로 구간 상세: 이 사이트가 수집한 IC→IC 소구간(현재·평소 속도)과 구간 위 사고·공사
+function highwayDetail(analysis, our, hw, rawPts, events) {
+  const proj = projector(rawPts);
+  const secs = [];
+  if (our) {
+    const usual = analysis.linkUsualNow(our.road_id, our.ts);
+    for (const l of analysis.linkStates(our.road_id, our.ts, our.source)) {
+      const a = kakao.geoOf(l.start_name), b = kakao.geoOf(l.end_name);
+      if (!a || !b) continue;
+      const pa = proj(a.lat, a.lng), pb = proj(b.lat, b.lng);
+      // 경로 1.5km 안에 있고, 가는 방향과 같은 쪽 링크만
+      if (pa.off > 1.5 || pb.off > 1.5 || pb.at - pa.at < 0.3) continue;
+      secs.push({ from: l.start_name, to: l.end_name, at: pa.at, km: l.length_m > 0 ? l.length_m / 1000 : pb.at - pa.at,
+        spd: l.spd > 0 ? Math.round(l.spd) : null, usual: usual.get(l.link_key) ?? null, grade: l.grade || 0 });
+    }
+    secs.sort((x, y) => x.at - y.at);
+  }
+  // 같은 출발 지점이 겹치면(자료가 둘인 도로) 하나만
+  const seen = new Set();
+  const list = secs.filter((x) => { const k = fuzzy.canon(x.from); if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((x) => ({ from: x.from, to: x.to, at_km: round(x.at), km: round(x.km), spd: x.spd, usual_spd: x.usual, grade: x.grade }));
+  const evs = events.map((e) => ({ e, p: proj(e.lat, e.lng) })).filter(({ p }) => p.off <= 1)
+    .sort((x, y) => x.p.at - y.p.at).slice(0, 5)
+    .map(({ e, p }) => ({ kind: e.kind, message: e.message, lanes: e.lanes, at_km: round(p.at) }));
+  return { secs: list, events: evs, has_data: !!our };
 }
 
 // IC 이름을 못 찾은 끝점은 동네 이름으로 ("용인시 기흥구 부근")
@@ -283,6 +330,7 @@ function summarizeRoute(route, ourByName, analysis) {
     main.push({ ...l, our });
   }
   const ev = (id) => analysis.events(id).items;
+  const mapEvents = main.some((l) => isHighway(l.name, l.our)) ? segments(analysis).events : [];
   const outLegs = main.map((l) => {
     const o = {
       name: l.name, minor: !!l.minor, km: round(l.m / 1000), minutes: Math.max(1, Math.round(l.sec / 60)),
@@ -292,6 +340,10 @@ function summarizeRoute(route, ourByName, analysis) {
     if (isHighway(l.name, l.our) && l.m >= 500) {
       const onRoad = l.our ? new Set(analysis.linkStates(l.our.road_id, l.our.ts, l.our.source).flatMap((x) => [x.start_name, x.end_name]).filter(Boolean).map((n) => fuzzy.canon(n))) : null;
       o.hw = highwayLeg(roads, l, onRoad);
+      if (o.hw) {
+        o.hw.detail = highwayDetail(analysis, l.our, o.hw, o.hw.raw, mapEvents);
+        delete o.hw.raw;
+      }
     }
     if (l.our) {
       const items = ev(l.our.road_id);

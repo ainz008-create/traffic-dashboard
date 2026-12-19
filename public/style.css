@@ -601,13 +601,11 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .foot details summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; margin-top: 4px; }
 .foot details p { margin-top: 6px; }
 
-/* 길찾기: 지나는 고속도로 */
+/* 길찾기: 지나는 도로 중 고속도로 카드 */
 .hw-sum { font-size: 13px; color: var(--ink-2); margin: 0 0 6px; }
-.hw-list { list-style: none; padding: 0; margin: 0; }
-.hw-list li { padding: 10px 10px 10px 12px; margin-top: 6px; border: 1px solid var(--line); border-left: 4px solid var(--navy); border-radius: 6px; cursor: pointer; }
-.hw-list li:hover, .hw-list li:focus-visible { background: var(--navy-soft); outline: none; }
-.hw-list li.on { background: var(--navy-soft); border-left-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
-.hw-list .mini-bar { margin-top: 6px; }
+.legs-list li.hw { padding: 10px 10px 10px 12px; margin: 6px 0; border: 1px solid var(--line); border-left: 4px solid var(--navy); border-radius: 6px; cursor: pointer; }
+.legs-list li.hw:hover, .legs-list li.hw:focus-visible { background: var(--navy-soft); outline: none; }
+.legs-list li.hw.on { background: var(--navy-soft); border-left-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); cursor: default; }
 .hw-span { margin-top: 6px; font-size: 14px; }
 .hw-span .ic { font-weight: 700; }
 .hw-span .ic.area { font-weight: 400; color: var(--ink-2); }
@@ -616,7 +614,24 @@ body.replaying .masthead { box-shadow: inset 0 -3px 0 #6a3fb5; }
 .hw-jam { font-size: 13px; margin-top: 4px; padding-left: 8px; border-left: 3px solid; }
 .hw-jam.g2 { border-color: var(--warn); }
 .hw-jam.g3 { border-color: var(--crit); }
-.legs-list li.hw { border-left: 4px solid var(--navy); padding-left: 8px; }
+.hw-more { font-size: 12px; color: var(--navy); margin-top: 6px; cursor: pointer; }
+.hw-detail { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; }
+.hw-detail h4 { font-size: 13px; margin: 8px 0 4px; }
+.hw-detail h4:first-child { margin-top: 0; }
+.hw-secs { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.hw-secs th { text-align: left; font-weight: 400; color: var(--ink-2); font-size: 12px; padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.hw-secs td { padding: 4px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.hw-secs td:first-child { white-space: normal; }
+.hw-secs th:nth-child(n+2), .hw-secs td:nth-child(n+2) { text-align: right; }
+.hw-secs td.g2 { color: var(--warn); font-weight: 700; }
+.hw-secs td.g3 { color: var(--crit); font-weight: 700; }
+.hw-secs .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--none); }
+.hw-secs .dot.g1 { background: var(--good); }
+.hw-secs .dot.g2 { background: var(--warn); }
+.hw-secs .dot.g3 { background: var(--crit); }
+.hw-evs { list-style: none; padding: 0; margin: 0; }
+.hw-evs li { padding: 4px 0; }
+.hw-detail .linkbtn { margin-top: 8px; }
 .hw-tag { background: #1f4e9c; color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px 2px 4px; border-radius: 4px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); white-space: nowrap; cursor: pointer; }
 .hw-tag b { background: var(--shield-red); border-radius: 3px; padding: 0 4px; margin-right: 4px; }
 .ic-tag { background: #fff; color: #1f4e9c; font-size: 11px; font-weight: 700; padding: 1px 6px; border: 1.5px solid #1f4e9c; border-radius: 10px; white-space: nowrap; }

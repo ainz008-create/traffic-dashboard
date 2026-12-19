@@ -46,7 +46,7 @@ function latestTsFor(roadId) {
 
 // 최근 24시간 안에 속도가 들어온 링크 + 해당 시각 관측값. 이름 정리, IC 연결로 제외
 function linkStates(roadId, ts, source) {
-  const rows = db.prepare(`SELECT l.link_id, l.dir, l.seq, l.start_name, l.end_name, l.start_node, l.end_node, l.length_m,
+  const rows = db.prepare(`SELECT l.link_key, l.link_id, l.dir, l.seq, l.start_name, l.end_name, l.start_node, l.end_node, l.length_m,
       o.spd, o.vol, o.grade
     FROM links l LEFT JOIN obs o ON o.link_key = l.link_key AND o.ts = ?
     WHERE l.road_id = ?
@@ -652,4 +652,4 @@ function events(roadId) {
   };
 }
 
-module.exports = { withAsOf, currentAsOf, timeline, topLinks, pattern, patternSection, patternPoints, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
+module.exports = { linkUsualNow, withAsOf, currentAsOf, timeline, topLinks, pattern, patternSection, patternPoints, overview, roadDetail, search, placeDetail, events, linkStates, sectionsFor, dirLabels, dayType, binOf, kstDayStart };
