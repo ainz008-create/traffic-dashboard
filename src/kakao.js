@@ -114,6 +114,19 @@ function geoOf(name) {
   return g && g.lat != null ? { lat: g.lat, lng: g.lng } : null;
 }
 
+// 좌표 → "성남시 분당구 정자동" (IC 이름을 못 찾았을 때 대신 씀)
+const regionCache = new Map();
+async function region(lat, lng) {
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  if (regionCache.has(key)) return regionCache.get(key);
+  const j = await kget(`${LOCAL}/v2/local/geo/coord2regioncode.json?x=${lng}&y=${lat}`, 8000);
+  const d = (j.documents || []).find((x) => x.region_type === 'B') || j.documents?.[0];
+  const name = d ? [d.region_2depth_name, d.region_3depth_name].filter(Boolean).join(' ') || d.region_1depth_name : null;
+  regionCache.set(key, name);
+  if (regionCache.size > 2000) regionCache.delete(regionCache.keys().next().value);
+  return name;
+}
+
 // 길찾기
 // traffic_state: 0 정보없음, 1 정체, 2 지체, 3 서행, 4 원활, 6 사고 통제 → 이 사이트의 등급(0~3)
 const GRADE = { 1: 3, 2: 2, 3: 2, 4: 1, 6: 3 };
@@ -135,4 +148,4 @@ async function directions(from, to, priority = 'RECOMMEND', alternatives = true)
   return routes;
 }
 
-module.exports = { enabled, keyword, directions, geocodePending, geoOf, GRADE };
+module.exports = { enabled, keyword, region, directions, geocodePending, geoOf, GRADE };

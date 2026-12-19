@@ -129,6 +129,116 @@ function segments(analysis) {
 // 길찾기
 const normRoad = (s) => fuzzy.canon(s).replace(/선$/, '');
 
+// ── 경로 위 고속도로 구간 ──
+const HW = /고속(도로|국도)/;
+const isHighway = (name, our) => HW.test(name || '') || String(our?.rank) === '101';
+const PLACE = /(IC|JC|TG|나들목|분기점|톨게이트|요금소)$/i;
+const shortPlace = (n) => n.trim().replace(/나들목$/, 'IC').replace(/분기점$/, 'JC').replace(/(톨게이트|요금소)$/, 'TG');
+
+// 카카오 도로명 → 노선 번호 (도로 이름에서 "고속도로"를 뺀 이름 기준)
+const ROUTE_NO = {
+  경부: 1, 남해: 10, 광주대구: 12, 무안광주: 12, 서해안: 15, 울산: 16, 새만금포항: 20, 호남: 25, 순천완주: 27, 세종포천: 29,
+  당진영덕: 30, 중부: 35, 제2중부: 37, 평택제천: 40, 중부내륙: 45, 영동: 50, 광주원주: 52, 중앙: 55, 서울양양: 60, 동해: 65,
+  수도권제1순환: 100, 서울외곽순환: 100, 남해제1지선: 102, 남해제2지선: 104, 제2경인: 110, 경인: 120, 인천국제공항: 130,
+  서천공주: 151, 평택시흥: 153, 호남지선: 251, 대전남부순환: 300, 수도권제2순환: 400, 중부내륙지선: 451, 중앙지선: 551,
+  부산외곽순환: 600, 대구외곽순환: 700,
+};
+const routeNoOf = (name) => ROUTE_NO[(name || '').replace(/\s/g, '').replace(/고속(도로|국도)$/, '').replace(/선$/, '')] ?? null;
+
+// IC·JC 좌표 (지도에 정체 구간 그리려고 찾아 둔 것) 10분마다 다시 읽음
+let placeRows = { at: 0, rows: [] };
+function placeList() {
+  if (Date.now() - placeRows.at > 600000) {
+    const rows = db.prepare('SELECT name, lat, lng FROM node_geo WHERE lat IS NOT NULL').all().filter((r) => r.name && PLACE.test(r.name.trim()));
+    placeRows = { at: Date.now(), rows };
+  }
+  return placeRows.rows;
+}
+
+// 4km 안에서 가장 가까운 IC·JC. 그 도로 위 지점이면 우선, 고속도로끼리 갈아타는 곳이면 JC 우선
+function nearestPlace(pt, onRoad, wantJC) {
+  let best = null;
+  for (const r of placeList()) {
+    if (Math.abs(r.lat - pt.lat) > 0.04 || Math.abs(r.lng - pt.lng) > 0.05) continue;
+    const d = kmBetween(r, pt);
+    if (d > 4) continue;
+    let s = d;
+    if (onRoad?.has(fuzzy.canon(r.name))) s -= 1.5;
+    if (/(JC|분기점)$/i.test(r.name.trim()) === !!wantJC) s -= 0.7;
+    if (!best || s < best.s) best = { s, name: shortPlace(r.name) };
+  }
+  return best?.name || null;
+}
+
+const firstPt = (rd) => { const v = rd.vertexes || []; return v.length >= 2 ? { lat: v[1], lng: v[0] } : null; };
+const lastPt = (rd) => { const v = rd.vertexes || []; return v.length >= 2 ? { lat: v[v.length - 1], lng: v[v.length - 2] } : null; };
+
+// 고속도로 구간 앞(뒤) 2.5km 안의 진출입로: 이름이 "OOIC", "OO분기점" 이면 그대로 쓰고, 다른 고속도로가 붙어 있으면 JC 로 본다
+function rampInfo(roads, i, step, selfName) {
+  let m = 0, name = null, hw = false;
+  for (; i >= 0 && i < roads.length && m < 2500; i += step) {
+    const n = (roads[i].name || '').trim();
+    if (!name && PLACE.test(n)) name = shortPlace(n);
+    if (n !== selfName && HW.test(n)) { hw = true; break; }
+    m += roads[i].distance || 0;
+  }
+  return { name, hw };
+}
+
+function highwayLeg(roads, leg, onRoad) {
+  const rs = roads.slice(leg.i0, leg.i1 + 1);
+  const pts = [];
+  for (const rd of rs) { const v = rd.vertexes || []; for (let i = 0; i + 1 < v.length; i += 2) pts.push([v[i + 1], v[i]]); }
+  if (pts.length < 2) return null;
+  const start = { lat: pts[0][0], lng: pts[0][1] }, end = { lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] };
+  const before = rampInfo(roads, leg.i0 - 1, -1, leg.name), after = rampInfo(roads, leg.i1 + 1, 1, leg.name);
+  // 구간 안의 지체·정체: 진입 후 몇 km 지점부터 몇 km
+  const jams = [];
+  let d = 0, run = null;
+  const close = () => {
+    if (run && run.m >= 500) {
+      jams.push({ at_km: round(run.d / 1000), km: round(run.m / 1000), grade: run.g, avg_spd: run.sec > 0 ? Math.round(run.m / 1000 / (run.sec / 3600)) : null,
+        near: run.pt ? nearestPlace(run.pt, onRoad, false) : null });
+    }
+    run = null;
+  };
+  for (const rd of rs) {
+    const g = kakao.GRADE[rd.traffic_state] ?? 0;
+    if (g >= 2) {
+      if (!run) run = { d, m: 0, sec: 0, g, pt: firstPt(rd) };
+      run.m += rd.distance; run.sec += rd.duration; run.g = Math.max(run.g, g);
+    } else close();
+    d += rd.distance;
+  }
+  close();
+  return {
+    no: routeNoOf(leg.name),
+    from: before.name || nearestPlace(start, onRoad, before.hw), to: after.name || nearestPlace(end, onRoad, after.hw),
+    via_jc: { from: before.hw, to: after.hw },
+    start: [round(start.lat, 6), round(start.lng, 6)], end: [round(end.lat, 6), round(end.lng, 6)],
+    path: simplify(pts, 0.00004).map(([y, x]) => [round(y, 6), round(x, 6)]),
+    jams: jams.sort((a, b) => b.grade - a.grade || b.km - a.km).slice(0, 4).sort((a, b) => a.at_km - b.at_km),
+  };
+}
+
+// IC 이름을 못 찾은 끝점은 동네 이름으로 ("용인시 기흥구 부근")
+async function fillHighwayNames(o) {
+  const jobs = [];
+  for (const l of o.legs) {
+    if (!l.hw) continue;
+    for (const [k, pt] of [['from', l.hw.start], ['to', l.hw.end]]) {
+      if (l.hw[k]) continue;
+      jobs.push(kakao.region(pt[0], pt[1]).then((n) => { if (n) { l.hw[k] = `${n} 부근`; l.hw[`${k}_area`] = true; } }).catch(() => {}));
+    }
+  }
+  await Promise.all(jobs);
+  // 고속도로 사이의 짧은 연결로는 "신갈JC 연결로"처럼
+  o.legs.forEach((l, i) => {
+    const a = o.legs[i - 1], b = o.legs[i + 1];
+    if (l.minor && a?.hw && b?.hw && l.km < 3) l.name = `${a.hw.to || b.hw.from || 'JC'} 연결로`;
+  });
+}
+
 function summarizeRoute(route, ourByName, analysis) {
   const roads = route.sections.flatMap((s) => s.roads || []);
   // 지도용 선: 같은 상태끼리 이어 붙임
@@ -144,11 +254,19 @@ function summarizeRoute(route, ourByName, analysis) {
   }
   // 도로 이름별 구간 (연속된 같은 이름은 합침)
   const legs = [];
-  for (const rd of roads) {
+  for (const [i, rd] of roads.entries()) {
     const name = (rd.name || '').trim() || '이름 없는 도로';
     const g = kakao.GRADE[rd.traffic_state] ?? 0;
     let leg = legs[legs.length - 1];
-    if (!leg || leg.name !== name) { leg = { name, m: 0, sec: 0, comp: { good: 0, slow: 0, jam: 0, none: 0 } }; legs.push(leg); }
+    // 고속도로 중간에 300m 미만으로 다른 이름(교량·터널 등)이 끼면 앞 구간에 이어 붙임
+    const back = legs[legs.length - 2];
+    if (leg && leg.name !== name && back && back.name === name && HW.test(name) && leg.m < 300) {
+      legs.pop();
+      back.m += leg.m; back.sec += leg.sec; for (const k in leg.comp) back.comp[k] += leg.comp[k];
+      leg = back;
+    }
+    if (!leg || leg.name !== name) { leg = { name, m: 0, sec: 0, comp: { good: 0, slow: 0, jam: 0, none: 0 }, i0: i }; legs.push(leg); }
+    leg.i1 = i;
     leg.m += rd.distance; leg.sec += rd.duration;
     leg.comp[['none', 'good', 'slow', 'jam'][g]] += rd.distance / 1000;
   }
@@ -156,7 +274,7 @@ function summarizeRoute(route, ourByName, analysis) {
   const main = [];
   for (const l of legs) {
     const our = ourByName.get(normRoad(l.name));
-    if (!our && l.m < 1500) {
+    if (!our && l.m < 1500 && !HW.test(l.name)) {
       const last = main[main.length - 1];
       if (last && last.minor) { last.m += l.m; last.sec += l.sec; for (const k in l.comp) last.comp[k] += l.comp[k]; continue; }
       main.push({ ...l, name: '일반도로', minor: true });
@@ -171,6 +289,10 @@ function summarizeRoute(route, ourByName, analysis) {
       avg_spd: l.sec > 0 ? Math.round((l.m / 1000) / (l.sec / 3600)) : null,
       composition: Object.fromEntries(Object.entries(l.comp).map(([k, v]) => [k, round(v)])),
     };
+    if (isHighway(l.name, l.our) && l.m >= 500) {
+      const onRoad = l.our ? new Set(analysis.linkStates(l.our.road_id, l.our.ts, l.our.source).flatMap((x) => [x.start_name, x.end_name]).filter(Boolean).map((n) => fuzzy.canon(n))) : null;
+      o.hw = highwayLeg(roads, l, onRoad);
+    }
     if (l.our) {
       const items = ev(l.our.road_id);
       o.road = { road_id: l.our.road_id, rank: l.our.rank, index: l.our.index, cong_km: l.our.cong_km, slow_km: l.our.slow_km,
@@ -197,8 +319,9 @@ function summarizeRoute(route, ourByName, analysis) {
   const sum = route.summary;
   const jamKm = outLegs.reduce((a, l) => a + (l.composition.jam || 0), 0);
   const slowKm = outLegs.reduce((a, l) => a + (l.composition.slow || 0), 0);
+  const hwKm = outLegs.reduce((a, l) => a + (l.hw ? l.km : 0), 0);
   return {
-    minutes: Math.round(sum.duration / 60), km: round(sum.distance / 1000), toll: sum.fare?.toll ?? null,
+    minutes: Math.round(sum.duration / 60), km: round(sum.distance / 1000), toll: sum.fare?.toll ?? null, hw_km: round(hwKm),
     jam_km: round(jamKm), slow_km: round(slowKm), lines, legs: outLegs, secByLeg: main.map((l) => ({ sec: l.sec, our: l.our })), jam, marks,
   };
 }
@@ -301,6 +424,7 @@ async function directions(analysis, from, to) {
     o.departures = departures(analysis, o);
     o.warnings = warningsOnRoute(ins, o);
     try { o.advice = await restAdvice(ins, o); } catch (e) { console.warn('[휴게소]', e.message); o.advice = null; }
+    await fillHighwayNames(o);
     delete o.secByLeg; delete o.jam; delete o.marks;
   }
   return { ts: ov.updated_ts, options };

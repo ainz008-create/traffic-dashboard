@@ -39,9 +39,9 @@ function routeNo(roadId, rank) {
   const n = parseInt(m[1].slice(3, 9), 10);
   return n > 0 && n < 1000 ? n : null;
 }
-function mark(roadId, rank) {
+function mark(roadId, rank, no = null) {
   if (String(rank) !== '101') return '<span class="citymark" aria-hidden="true">도시</span>';
-  const n = routeNo(roadId, rank);
+  const n = routeNo(roadId, rank) ?? no;
   const fs = n == null ? 0 : n >= 100 ? 12.5 : 15;
   return `<svg class="shield" viewBox="0 0 40 40" aria-hidden="true">
     <path d="M4 4H36V22C36 30.5 28.5 34.8 20 38C11.5 34.8 4 30.5 4 22Z" fill="#1f4e9c"/>

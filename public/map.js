@@ -4,7 +4,9 @@
   const COLORS = ['#9aa3ad', '#1fa14a', '#f0a400', '#db3434'];
   const m = { map: null, segs: [], events: [], route: [], marks: [], insPins: [], focus: null, hover: null, menu: null, data: null };
   const ins = { data: null, filter: 'all', sel: null };
-  const route = { from: null, to: null, data: null, i: 0 };
+  const route = { from: null, to: null, data: null, i: 0, hwOn: null };
+  const HW_COLOR = '#1f4e9c';
+  const hwShort = (name) => name.replace(/고속(도로|국도)$/, '');
 
   // 지도 불러오기
   function message(text) { const el = $('#mapMsg'); el.textContent = text; el.hidden = !text; }
@@ -274,7 +276,7 @@
     try { d = await getJSON(`/api/directions?from=${from.lat},${from.lng}&to=${to.lat},${to.lng}`); }
     catch (err) { out.innerHTML = `<p class="route-error">경로를 찾지 못함 (${esc(err.message)})</p>`; return; }
     if (!d.options?.length) { out.innerHTML = '<p class="route-error">경로 없음</p>'; return; }
-    route.data = d; route.i = 0;
+    route.data = d; route.i = 0; route.hwOn = null;
     drawRoutes(true);
     scrollToMap();
     renderRoute();
@@ -297,15 +299,90 @@
           map: m.map, path, strokeWeight: sel ? 6 : 5, zIndex: sel ? 51 : 45,
           strokeColor: sel ? COLORS[ln.g] : '#7d8794', strokeOpacity: sel ? 1 : 0.55,
         });
-        if (!sel) K.event.addListener(line, 'click', () => { route.i = idx; drawRoutes(false); renderRoute(); });
+        if (!sel) K.event.addListener(line, 'click', () => { route.i = idx; route.hwOn = null; drawRoutes(false); renderRoute(); });
         m.route.push(line);
       }
     });
     const o = route.data.options[route.i];
+    drawHighways(o);
     const first = o.lines[0]?.path[0], lastLine = o.lines[o.lines.length - 1], last = lastLine?.path[lastLine.path.length - 1];
     if (first) addMark(new K.LatLng(first[0], first[1]), '출발', 'route', 'from');
     if (last) addMark(new K.LatLng(last[0], last[1]), '도착', 'route', 'to');
     if (fit && !bounds.isEmpty()) m.map.setBounds(bounds, 50, 50, 50, 50);
+  }
+
+  // 선택한 경로의 고속도로 구간: 파란 띠 + 노선 표지 + 진입·진출 IC
+  function drawHighways(o) {
+    const K = kakao.maps;
+    const tag = (ll, html, cls, z) => {
+      const el = document.createElement('div');
+      el.className = cls; el.innerHTML = html;
+      const ov = new K.CustomOverlay({ map: m.map, position: ll, content: el, zIndex: z, yAnchor: cls === 'ic-tag' ? 1.6 : 0.5, clickable: cls === 'hw-tag' });
+      m.route.push(ov);
+      return el;
+    };
+    const ics = new Set();
+    o.legs.forEach((l, idx) => {
+      if (!l.hw) return;
+      const path = l.hw.path.map((p) => new K.LatLng(p[0], p[1]));
+      const band = new K.Polyline({ map: m.map, path, strokeWeight: 16, strokeColor: HW_COLOR, strokeOpacity: 0.85, zIndex: 48 });
+      K.event.addListener(band, 'click', () => focusHw(idx));
+      m.route.push(band);
+      const mid = l.hw.path[Math.floor(l.hw.path.length / 2)];
+      const badge = tag(new K.LatLng(mid[0], mid[1]), `${l.hw.no ? `<b>${l.hw.no}</b>` : ''}${esc(hwShort(l.name))}`, 'hw-tag', 56);
+      badge.addEventListener('click', () => focusHw(idx));
+      for (const [k, pt] of [['from', l.hw.start], ['to', l.hw.end]]) {
+        const name = l.hw[k];
+        if (!name || l.hw[`${k}_area`] || ics.has(name)) continue;
+        ics.add(name);
+        tag(new K.LatLng(pt[0], pt[1]), esc(name), 'ic-tag', 55);
+      }
+    });
+  }
+
+  // 고속도로 구간 하나로 지도 이동 + 잠깐 깜빡임
+  function focusHw(idx) {
+    const l = route.data?.options[route.i]?.legs[idx];
+    if (!l?.hw) return;
+    route.hwOn = idx;
+    document.querySelectorAll('.hw-list [data-hw]').forEach((el) => el.classList.toggle('on', Number(el.dataset.hw) === idx));
+    if (!m.map) return;
+    const K = kakao.maps;
+    const path = l.hw.path.map((p) => new K.LatLng(p[0], p[1]));
+    const b = new K.LatLngBounds();
+    path.forEach((p) => b.extend(p));
+    m.map.setBounds(b, 60, 60, 60, 60);
+    scrollToMap();
+    m.hwBlink?.setMap(null); clearTimeout(m.hwBlinkT);
+    const glow = new K.Polyline({ map: m.map, path, strokeWeight: 20, strokeColor: '#ffd23f', strokeOpacity: 0.95, zIndex: 49 });
+    m.hwBlink = glow;
+    let n = 0;
+    const tick = () => {
+      n++;
+      glow.setOptions({ strokeOpacity: n % 2 ? 0 : 0.95 });
+      if (n < 6) m.hwBlinkT = setTimeout(tick, 350); else { glow.setMap(null); m.hwBlink = null; }
+    };
+    m.hwBlinkT = setTimeout(tick, 350);
+  }
+
+  function highwayBlock(o) {
+    const hws = o.legs.map((l, idx) => ({ l, idx })).filter((x) => x.l.hw);
+    if (!hws.length) return '<div class="block"><h3>지나는 고속도로</h3><p class="muted">이 경로는 고속도로를 지나지 않음</p></div>';
+    const names = new Set(hws.map((x) => x.l.name));
+    const place = (h, k) => `<span class="ic${h[`${k}_area`] ? ' area' : ''}">${esc(h[k] || '알 수 없는 곳')}</span>`;
+    // 받침 있으면 "으로" (ㄹ 받침과 영문 IC·JC·TG 는 "로")
+    const ro = (name) => { const c = (name || '곳').charCodeAt((name || '곳').length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 && c % 28 !== 8 ? '으로' : '로'; };
+    const at = (j) => (j.at_km < 0.1 ? '진입하자마자' : `진입 후 ${km(j.at_km)} 지점`);
+    return `<div class="block"><h3>지나는 고속도로</h3>
+      <p class="hw-sum">${names.size}개 노선, ${km(o.hw_km)} · 전체 거리의 ${fmt((o.hw_km / o.km) * 100)}%</p>
+      <ol class="hw-list">${hws.map(({ l, idx }) => `
+        <li data-hw="${idx}" tabindex="0" class="${route.hwOn === idx ? 'on' : ''}">
+          <div class="lg-head">${mark(l.road?.road_id || '', '101', l.hw.no)}<span class="nm">${esc(l.name)}</span>
+            <span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span></div>
+          <div class="hw-span">${place(l.hw, 'from')}<small>${l.hw.via_jc.from ? '에서 갈아타서' : `${ro(l.hw.from)} 진입`}</small><span class="arr">→</span>${place(l.hw, 'to')}<small>${l.hw.via_jc.to ? '에서 갈아탐' : `${ro(l.hw.to)} 진출`}</small></div>
+          ${bar(l.composition, 'mini-bar')}
+          ${l.hw.jams.map((j) => `<div class="hw-jam g${j.grade}">${at(j)}${j.near ? `(${esc(j.near)} 부근)` : ''}부터 ${km(j.km)} ${GRADE[j.grade]}${j.avg_spd ? ` · ${fmt(j.avg_spd)}km/h` : ''}</div>`).join('')}
+        </li>`).join('')}</ol></div>`;
   }
 
   // 쉬어가기 추천
@@ -349,6 +426,7 @@
         <div><dt>정체 / 지체</dt><dd>${fmt(o.jam_km, 1)}<small> / ${fmt(o.slow_km, 1)}km</small></dd></div>
         <div><dt>사고</dt><dd>${acc}<small>건</small></dd></div>
       </dl>
+      ${highwayBlock(o)}
       ${adviceBox(o)}
       ${o.warnings?.length ? `<div class="block"><h3>경로 위 주의 구간</h3>${o.warnings.map((w) => `<div class="ins-card static">${insightCard({ ...w, grade: 3, rank: '101', id: '' }, true)}</div>`).join('')}</div>` : ''}
       ${dep ? `<div class="block"><h3>출발 시각별 예상 소요</h3><p class="advice-msg">${esc(dep.message)}</p>
@@ -358,8 +436,8 @@
         </div>` : ''}
       <div class="block"><h3>지나는 도로</h3>
         <ol class="legs-list">${o.legs.map((l) => `
-          <li class="${l.road ? 'ours' : ''} ${l.minor ? 'minor' : ''}">
-            <div class="lg-head">${l.road ? mark(l.road.road_id, l.road.rank) : ''}<span class="nm">${esc(l.name)}</span>
+          <li class="${l.road ? 'ours' : ''} ${l.minor ? 'minor' : ''} ${l.hw ? 'hw' : ''}">
+            <div class="lg-head">${l.road ? mark(l.road.road_id, l.road.rank, l.hw?.no) : ''}<span class="nm">${esc(l.name)}</span>
               <span class="lg-num">${km(l.km)} · ${fmt(l.minutes)}분${l.avg_spd ? ` · ${fmt(l.avg_spd)}km/h` : ''}</span></div>
             ${bar(l.composition, 'mini-bar')}
             ${l.road ? `<div class="lg-ours">${l.road.cong_km >= 0.1 ? `도로 전체 정체 ${km(l.road.cong_km)}` : '도로 전체 정체 없음'}${l.road.accidents ? ` <span class="ev ev-acc">사고 ${l.road.accidents}</span>` : ''}
@@ -371,7 +449,9 @@
 
   $('#routeResult').addEventListener('click', (e) => {
     const tab = e.target.closest('.otabs button[data-i]');
-    if (tab) { route.i = Number(tab.dataset.i); drawRoutes(false); renderRoute(); return; }
+    if (tab) { route.i = Number(tab.dataset.i); route.hwOn = null; drawRoutes(false); renderRoute(); return; }
+    const hw = e.target.closest('[data-hw]');
+    if (hw && !e.target.closest('button')) { focusHw(Number(hw.dataset.hw)); return; }
     const rd = e.target.closest('button[data-road]');
     if (rd) selectRoad(rd.dataset.road);
     const rest = e.target.closest('button[data-rest]');
@@ -381,6 +461,11 @@
       clearMarks('rest'); addMark(ll, '휴게소', 'rest', 'rest');
       m.map.setLevel(6); m.map.panTo(ll);
     }
+  });
+
+  $('#routeResult').addEventListener('keydown', (e) => {
+    const hw = e.target.closest('[data-hw]');
+    if (hw && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focusHw(Number(hw.dataset.hw)); }
   });
 
   // 이상 정체
